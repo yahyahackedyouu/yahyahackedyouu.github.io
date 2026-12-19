@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-state="menu">
-  <canvas id="game" aria-label="Neon Purge arena"></canvas>
+  <canvas id="game" tabindex="-1" aria-label="Neon Purge arena"></canvas>
 
   <!-- ───────────────────────────── HUD ───────────────────────────── -->
   <div id="hud" class="hud" aria-label="Heads-up display">
@@ -380,7 +380,7 @@
 
       <div class="options-grid">
         <label class="opt-row" for="opt-input">
-          <span class="opt-copy"><strong>Control layout</strong><small>Auto detects phone vs desktop.</small></span>
+          <span class="opt-copy"><strong>Control layout</strong><small id="opt-input-desc">Auto-detects phone vs desktop.</small></span>
           <select id="opt-input">
             <option value="auto">Auto-detect</option>
             <option value="touch">Touch sticks</option>

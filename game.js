@@ -400,7 +400,7 @@
     screenGameover: $('screen-gameover'), gameoverSub: $('gameover-sub'), goScore: $('go-score'), goBestBadge: $('go-best-badge'),
     goWave: $('go-wave'), goKills: $('go-kills'), goTime: $('go-time'), goLevel: $('go-level'), goCombo: $('go-combo'),
     goContracts: $('go-contracts'), goDaily: $('go-daily'), btnRetry: $('btn-retry'), btnShare: $('btn-share'), btnMenu: $('btn-menu'),
-    screenOptions: $('screen-options'), optInput: $('opt-input'), optDifficulty: $('opt-difficulty'), optDifficultyDesc: $('opt-difficulty-desc'),
+    screenOptions: $('screen-options'), optInput: $('opt-input'), optInputDesc: $('opt-input-desc'), optDifficulty: $('opt-difficulty'), optDifficultyDesc: $('opt-difficulty-desc'),
     optAssist: $('opt-assist'), optStickSize: $('opt-sticksize'), optShake: $('opt-shake'), optVolume: $('opt-volume'), optVolumeVal: $('opt-volume-val'),
     optLeftHanded: $('opt-lefthanded'), optDamage: $('opt-damage'), btnOptionsBack: $('btn-options-back'), btnOptionsReset: $('btn-options-reset'),
   };
@@ -747,7 +747,7 @@
 
   const view = { w: 1, h: 1, dpr: 1, zoom: 1, worldW: 1, worldH: 1 };
   const camera = { x: 0, y: 0 };
-  const mouse = { x: 640, y: 360, down: false, inside: true, overUI: false, initialized: false };
+  const mouse = { x: 640, y: 360, down: false, inside: true, overUI: false, initialized: false, recentAt: 0 };
   const input = { keys: new Set() };
   const touch = { moveX: 0, moveY: 0, aimX: 0, aimY: 0, aiming: false, pointers: { move: null, aim: null } };
   const stickResetters = [];
@@ -2356,8 +2356,10 @@
     player.x = clamp(player.x, pad, WORLD.w - pad);
     player.y = clamp(player.y, pad, WORLD.h - pad);
 
-    // Aim + fire: touch stick > mouse > auto-aim assist fallback.
+    // Aim + fire: touch stick > mouse (when present) > auto-aim assist fallback.
     const touchAiming = touch.aiming && Math.hypot(touch.aimX, touch.aimY) > 0.15;
+    const nowMs = performance.now();
+    const mouseDriven = mouse.down || nowMs - (mouse.recentAt || 0) < 2200;
     let firing = false;
     const aimWithMouse = () => {
       const mwx = camera.x + mouse.x / view.zoom;
@@ -2367,16 +2369,28 @@
     if (touchAiming) {
       player.angle = Math.atan2(touch.aimY, touch.aimX);
       firing = true;
+    } else if (inputMode === 'touch') {
+      if (mouseDriven) {
+        // Hybrid safety: if a real mouse is being used, honour it even in touch layout.
+        aimWithMouse();
+        firing = mouse.down;
+      } else if (autoAimEnabled()) {
+        const target = findAutoTarget();
+        if (target) {
+          player.angle = Math.atan2(target.y - player.y, target.x - player.x);
+          firing = true;
+        }
+      }
     } else if (autoAimEnabled()) {
       const target = findAutoTarget();
       if (target) {
         player.angle = Math.atan2(target.y - player.y, target.x - player.x);
         firing = true;
-      } else if (inputMode !== 'touch') {
+      } else {
         aimWithMouse();
         firing = mouse.down;
       }
-    } else if (inputMode !== 'touch') {
+    } else {
       aimWithMouse();
       firing = mouse.down;
     }
@@ -3611,7 +3625,8 @@
     ctx.restore();
 
     drawScreenFx(t);
-    if (game.state === 'playing' && inputMode !== 'touch' && mouse.inside && !mouse.overUI) drawCrosshair(t);
+    const mouseVisible = mouse.down || performance.now() - (mouse.recentAt || 0) < 2200;
+    if (game.state === 'playing' && mouse.inside && !mouse.overUI && (inputMode !== 'touch' || mouseVisible)) drawCrosshair(t);
   }
 
   /* ───────────────────────────── HUD sync ───────────────────────────── */
@@ -3778,6 +3793,7 @@
     resetAllSticks();
     Sound.play('start');
     beginWave();
+    focusGameInput();
     lastFrame = performance.now();
   }
 
@@ -3800,6 +3816,7 @@
     resetAllSticks();
     const ae = document.activeElement;
     if (ae && ae.blur) ae.blur();
+    focusGameInput();
     lastFrame = performance.now();
   }
 
@@ -3887,6 +3904,7 @@
     mouse.overUI = false;
     const ae = document.activeElement;
     if (ae && ae.blur) ae.blur();
+    focusGameInput();
     lastFrame = performance.now();
     syncHud(true);
   }
@@ -3925,8 +3943,23 @@
     }
   }
 
+  function focusGameInput() {
+    try { if (window.focus) window.focus(); } catch (err) { /* ignore */ }
+    try {
+      if (canvas.focus) canvas.focus({ preventScroll: true });
+    } catch (err) {
+      try { if (canvas.focus) canvas.focus(); } catch (err2) { /* ignore */ }
+    }
+  }
+
   function syncOptionsUi() {
+    const currentLayout = inputMode === 'touch' ? 'touch sticks' : 'keyboard + mouse';
     ui.optInput.value = settings.input;
+    if (ui.optInputDesc) {
+      ui.optInputDesc.textContent = settings.input === 'auto'
+        ? `Auto-detected: ${currentLayout}.`
+        : `Currently using: ${currentLayout}.`;
+    }
     ui.optDifficulty.value = settings.difficulty;
     ui.optDifficultyDesc.textContent = (DIFFICULTIES[settings.difficulty] || DIFFICULTIES.pilot).desc;
     ui.optAssist.value = settings.assist;
@@ -4005,19 +4038,50 @@
   const MOVE_CODES = new Set([
     'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight',
   ]);
+  const KNOWN_CODES = new Set([
+    ...MOVE_CODES, 'KeyP', 'KeyM', 'Escape', 'Enter', 'Digit1', 'Digit2', 'Digit3', 'Numpad1', 'Numpad2', 'Numpad3',
+  ]);
+  const KEY_FALLBACK = {
+    w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', p: 'KeyP', m: 'KeyM',
+    ' ': 'Space', spacebar: 'Space', shift: 'ShiftLeft', escape: 'Escape', esc: 'Escape', enter: 'Enter',
+    arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight',
+    '1': 'Digit1', '2': 'Digit2', '3': 'Digit3',
+  };
 
-  window.addEventListener('keydown', (e) => {
-    const code = e.code;
+  function eventCode(e) {
+    const raw = typeof e.code === 'string' ? e.code : '';
+    const key = typeof e.key === 'string' ? e.key : '';
+    const lk = key.toLowerCase();
+    // Physical key first; fall back to the printed key for virtual, remote,
+    // non-QWERTY, or unusual keyboards that report an empty/unknown code.
+    if (KNOWN_CODES.has(raw)) return raw;
+    if (KEY_FALLBACK[lk]) return KEY_FALLBACK[lk];
+    if (/^[123]$/.test(lk)) return 'Digit' + lk;
+    return raw;
+  }
 
-    const typing = e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName || '');
-    if (code === 'KeyM' && !e.repeat && !typing) {
+  function onKeyDown(e) {
+    const code = eventCode(e);
+    const target = e.target;
+    const typing = !!(target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName || ''));
+
+    if (game.state === 'options') {
+      if (!e.repeat && code === 'Escape') {
+        e.preventDefault();
+        closeOptions();
+      }
+      return;
+    }
+    if (typing) return;
+
+    if (code === 'KeyM' && !e.repeat) {
       e.preventDefault();
       toggleMute();
       return;
     }
 
     // Track held movement keys regardless of state so resuming never feels sticky.
-    if (MOVE_CODES.has(code) && game.state !== 'options') input.keys.add(code);
+    if (MOVE_CODES.has(code)) input.keys.add(code);
 
     if (game.state === 'playing') {
       if ((code.startsWith('Arrow') || code === 'Space') && MOVE_CODES.has(code)) e.preventDefault();
@@ -4040,14 +4104,6 @@
       return;
     }
 
-    if (game.state === 'options') {
-      if (!e.repeat && code === 'Escape') {
-        e.preventDefault();
-        closeOptions();
-      }
-      return;
-    }
-
     if (game.state === 'levelup') {
       if (e.repeat) return;
       const m = /^(?:Digit|Numpad)([1-3])$/.exec(code);
@@ -4062,19 +4118,26 @@
       if (e.repeat) return;
       if (code === 'Enter') {
         const ae = document.activeElement;
-        if (!ae || ae === document.body) {
+        if (!ae || ae === document.body || ae === canvas) {
           e.preventDefault();
           startGame();
         }
       } else if (code === 'Escape' && game.state === 'gameover') {
+        e.preventDefault();
         goMenu();
       }
     }
-  });
+  }
 
-  window.addEventListener('keyup', (e) => {
-    input.keys.delete(e.code);
-  });
+  function onKeyUp(e) {
+    const code = eventCode(e);
+    input.keys.delete(code);
+    if (e.code) input.keys.delete(e.code);
+  }
+
+  // Capture phase so focused buttons/controls can never swallow movement keys.
+  window.addEventListener('keydown', onKeyDown, true);
+  window.addEventListener('keyup', onKeyUp, true);
 
   window.addEventListener('blur', () => {
     input.keys.clear();
@@ -4175,6 +4238,7 @@
     mouse.x = e.clientX;
     mouse.y = e.clientY;
     mouse.inside = true;
+    mouse.recentAt = performance.now();
     const t = e.target;
     mouse.overUI = !!(t && t.closest && t.closest('button, .overlay, a, select, input, label'));
   });
@@ -4188,17 +4252,20 @@
     mouse.x = e.clientX;
     mouse.y = e.clientY;
     mouse.inside = true;
+    mouse.recentAt = performance.now();
     mouse.overUI = false;
   });
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'touch' || e.button !== 0 || inputMode === 'touch') return;
+    if (e.pointerType === 'touch' || e.button !== 0) return;
     mouse.x = e.clientX;
     mouse.y = e.clientY;
     mouse.inside = true;
+    mouse.recentAt = performance.now();
     mouse.overUI = false;
     if (game.state === 'playing') {
       mouse.down = true;
+      focusGameInput();
       e.preventDefault();
     }
   });

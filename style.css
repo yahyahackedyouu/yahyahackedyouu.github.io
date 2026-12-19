@@ -112,6 +112,10 @@ body[data-state='playing'] #game {
   cursor: none;
 }
 
+#game:focus {
+  outline: none;
+}
+
 /* ─────────────────────────────── Keycaps ─────────────────────────────── */
 
 kbd {

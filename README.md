@@ -11,7 +11,7 @@ The grid is overrun. Outrun the swarm, shred everything that moves, chain kills 
 - **Online:** https://yahyahackedyouu.github.io/
 - **Offline:** open `index.html` in any modern browser and press **START RUN**.
 
-On a phone or tablet, NEON PURGE detects touch input automatically and switches to a twin-stick layout with an optional aim-assist/auto-fire mode.
+On a phone or tablet, NEON PURGE detects touch input automatically and switches to a twin-stick layout with an optional aim-assist/auto-fire mode. On desktop, clicking **START RUN** or the arena focuses the game for keyboard input; Options shows the currently detected control layout. Keyboard handling accepts both physical key positions and printed WASD/arrow keys, so non-QWERTY, virtual, and remote keyboards work too.
 
 ## Controls
 
