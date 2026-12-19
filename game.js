@@ -16,6 +16,13 @@
   const HEAL_AMOUNT = 28;
   const STORAGE_BEST = 'neonpurge.best.v2';
   const STORAGE_MUTE = 'neonpurge.muted.v1';
+  const STORAGE_SETTINGS = 'neonpurge.settings.v1';
+  const STORAGE_DAILY = 'neonpurge.daily.v1';
+  const DEFAULT_SETTINGS = {
+    input: 'auto', difficulty: 'pilot', assist: 'auto', leftHanded: false, stickSize: 'md',
+    shake: 'full', damageNumbers: true, volume: 80, frame: 'vanguard',
+  };
+  const STICK_SIZES = { sm: 0.84, md: 1, lg: 1.18 };
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -106,6 +113,52 @@
       /* ignore */
     }
   }
+  function loadSettings() {
+    const out = { ...DEFAULT_SETTINGS };
+    try {
+      const raw = JSON.parse(localStorage.getItem(STORAGE_SETTINGS) || '{}');
+      if (raw && typeof raw === 'object') {
+        if (['auto', 'touch', 'desktop'].includes(raw.input)) out.input = raw.input;
+        if (['recruit', 'pilot', 'nightmare'].includes(raw.difficulty)) out.difficulty = raw.difficulty;
+        if (['auto', 'always', 'off'].includes(raw.assist)) out.assist = raw.assist;
+        if (typeof raw.leftHanded === 'boolean') out.leftHanded = raw.leftHanded;
+        if (['sm', 'md', 'lg'].includes(raw.stickSize)) out.stickSize = raw.stickSize;
+        if (['full', 'low', 'off'].includes(raw.shake)) out.shake = raw.shake;
+        if (typeof raw.damageNumbers === 'boolean') out.damageNumbers = raw.damageNumbers;
+        if (Number.isFinite(raw.volume)) out.volume = clamp(Math.round(raw.volume), 0, 100);
+        if (['vanguard', 'striker', 'bulwark'].includes(raw.frame)) out.frame = raw.frame;
+      }
+    } catch (err) { /* defaults */ }
+    return out;
+  }
+  function saveSettings() {
+    try {
+      localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(settings));
+    } catch (err) { /* ignore */ }
+  }
+  function todayKey() {
+    const d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function loadDailyProgress() {
+    const date = todayKey();
+    const seed = [...date].reduce((a, c) => ((a * 31) + c.charCodeAt(0)) >>> 0, 7);
+    const defIndex = seed % DAILY_DEFS.length;
+    let data = null;
+    try {
+      data = JSON.parse(localStorage.getItem(STORAGE_DAILY) || 'null');
+    } catch (err) { /* ignore */ }
+    if (!data || data.date !== date || data.defIndex !== defIndex) {
+      data = { date, defIndex, progress: 0, claimed: false };
+      try { localStorage.setItem(STORAGE_DAILY, JSON.stringify(data)); } catch (err) { /* ignore */ }
+    }
+    return data;
+  }
+  function saveDailyProgress() {
+    try {
+      localStorage.setItem(STORAGE_DAILY, JSON.stringify(daily));
+    } catch (err) { /* ignore */ }
+  }
 
   /* ───────────────────────────── Game data ───────────────────────────── */
 
@@ -127,8 +180,48 @@
       name: 'BRUTE', radius: 34, hp: 185, speed: 68, damage: 20, xp: 16, score: 60, color: '#a67cff',
     },
     boss: {
-      name: 'THE OVERSEER', radius: 60, hp: 780, speed: 64, damage: 28, xp: 95, score: 500, color: '#ff335f',
-      isBoss: true, bulletDamage: 11,
+      name: 'THE OVERSEER', radius: 86, hp: 1250, speed: 62, damage: 30, xp: 115, score: 650, color: '#ff335f',
+      isBoss: true, bulletDamage: 11, bossKind: 'overseer', bossTitle: 'OMEGA-CLASS OVERSEER', attackKinds: ['radial', 'fan'],
+    },
+    colossus: {
+      name: 'THE COLOSSUS', radius: 116, hp: 1950, speed: 46, damage: 38, xp: 165, score: 1000, color: '#ff8a3d',
+      isBoss: true, bulletDamage: 13, bossKind: 'colossus', bossTitle: 'SIEGE-CLASS COLOSSUS', attackKinds: ['slam', 'fan'],
+    },
+    hive: {
+      name: 'THE HIVE QUEEN', radius: 100, hp: 1650, speed: 68, damage: 34, xp: 150, score: 900, color: '#ff3ec8',
+      isBoss: true, bulletDamage: 10, bossKind: 'hive', bossTitle: 'SWARM-CLASS HIVE QUEEN', attackKinds: ['spiral', 'radial'],
+    },
+  };
+  const BOSS_CYCLE = ['boss', 'colossus', 'hive'];
+  const BOSS_WINDUP = { radial: 0.62, fan: 0.42, slam: 0.95, spiral: 0.78 };
+
+  const FRAMES = {
+    vanguard: {
+      id: 'vanguard', name: 'VANGUARD', color: '#3df5ff', desc: 'Balanced · +10% XP',
+      apply(p) { p.xpGain += 0.1; },
+    },
+    striker: {
+      id: 'striker', name: 'STRIKER', color: '#ffc83d', desc: '+15% fire rate · +12% speed · −20 HP',
+      apply(p) { p.fireRate *= 1.15; p.speed *= 1.12; p.maxHp = Math.max(40, p.maxHp - 20); p.hp = p.maxHp; },
+    },
+    bulwark: {
+      id: 'bulwark', name: 'JUGGERNAUT', color: '#b48cff', desc: '+40 HP · +18% damage · −8% speed',
+      apply(p) { p.maxHp += 40; p.hp = p.maxHp; p.damage *= 1.18; p.speed *= 0.92; },
+    },
+  };
+
+  const DIFFICULTIES = {
+    recruit: {
+      label: 'RECRUIT', enemyHp: 0.82, enemyDmg: 0.7, enemySpeed: 0.94, count: 0.86, scoreMult: 0.85,
+      desc: 'Softer hostiles and thinner waves. Learn the grid.',
+    },
+    pilot: {
+      label: 'PILOT', enemyHp: 1, enemyDmg: 1, enemySpeed: 1, count: 1, scoreMult: 1,
+      desc: 'Standard NEON PURGE experience.',
+    },
+    nightmare: {
+      label: 'NIGHTMARE', enemyHp: 1.28, enemyDmg: 1.25, enemySpeed: 1.08, count: 1.18, scoreMult: 1.5,
+      desc: 'Tougher, faster, denser waves. Score ×1.5.',
     },
   };
 
@@ -193,6 +286,18 @@
       icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 11c0 5.5-7 10-7 10Z"/><path d="M12 9v6M9 12h6"/></svg>',
       apply(p) { p.maxHp += 25; p.hp = Math.min(p.maxHp, p.hp + 35); },
     },
+    {
+      id: 'adrenaline', name: 'ADRENALINE', tag: 'SURVIVAL', color: '#ff7b6b', max: 3,
+      desc: 'Below <b>45% integrity</b>: fire <b>+14% faster</b> and move <b>+6% faster</b> per tier.',
+      icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.2-6 4 12 2.3-6H21"/><path d="M17 4.5 19.5 7 17 9.5"/></svg>',
+      apply(p) { p.adrenaline = (p.adrenaline || 0) + 1; },
+    },
+    {
+      id: 'bounty', name: 'BOUNTY HUNTER', tag: 'UTILITY', color: '#ffd166', max: 4,
+      desc: 'Gain <b>+12% score</b> and <b>+2% heal drop chance</b> per tier.',
+      icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.5v9M9.2 10.2c0-1.4 1.2-2.2 2.8-2.2s2.8.9 2.8 2.1c0 3.3-5.6 1.3-5.6 4.5 0 1.3 1.3 2.1 2.9 2.1s2.8-.8 2.8-2.2"/></svg>',
+      apply(p) { p.scoreMult += 0.12; p.healBonus += 0.02; },
+    },
   ];
 
   // Endless-play fallback once every standard augment is fully stacked.
@@ -200,8 +305,66 @@
     id: 'overcharge', name: 'OVERCHARGE', tag: 'PROTOCOL', color: '#ffc83d', max: 8,
     desc: 'All systems maxed. <b>Repair all integrity</b> and bank +500 score.',
     icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8L12 2Z"/></svg>',
-    apply(p) { p.hp = p.maxHp; game.score += 500; },
+    apply(p) { p.hp = p.maxHp; awardScore(500); },
   };
+
+  const MISSION_POOL = [
+    {
+      id: 'kill', title: 'EXTERMINATOR', color: '#ff7188',
+      desc: (g) => `Destroy ${g} hostiles`,
+      goal: (tier) => Math.min(64, 16 + tier * 4),
+      reward: (tier, wave) => ({ type: 'score', amount: 280 + wave * 30 + tier * 130 }),
+    },
+    {
+      id: 'crit', title: 'WEAK POINT', color: '#ffc83d',
+      desc: (g) => `Land ${g} critical hits`,
+      goal: (tier) => Math.min(34, 10 + tier * 3),
+      reward: (tier, wave) => ({ type: 'overdrive', amount: 8, bonus: 120 + wave * 15 }),
+    },
+    {
+      id: 'dash', title: 'PHASE RUNNER', color: '#3df5ff',
+      desc: (g) => `Phase Dash ${g} times`,
+      goal: (tier) => Math.min(12, 4 + tier),
+      reward: (tier, wave) => ({ type: 'xp', amount: 16 + tier * 8, bonus: 100 + wave * 12 }),
+    },
+    {
+      id: 'xp', title: 'CORE HARVESTER', color: '#8cff6b',
+      desc: (g) => `Collect ${g} XP cores`,
+      goal: (tier) => Math.min(52, 14 + tier * 4),
+      reward: (tier, wave) => ({ type: 'heal', amount: 30, bonus: 220 + wave * 24 + tier * 90 }),
+    },
+    {
+      id: 'combo', title: 'CHAIN REACTION', color: '#ff9a5c',
+      desc: (g) => `Reach a ${g} kill chain`,
+      goal: (tier) => Math.min(22, 7 + tier * 2),
+      reward: (tier, wave) => ({ type: 'score', amount: 400 + wave * 36 + tier * 150 }),
+    },
+    {
+      id: 'flawless', title: 'UNTOUCHED', color: '#b48cff',
+      desc: () => 'Clear a wave without taking damage',
+      goal: () => 1,
+      reward: (tier, wave) => ({ type: 'heal', amount: 35, bonus: 350 + wave * 35 + tier * 140 }),
+    },
+    {
+      id: 'bossDamage', title: 'GIANT BREAKER', color: '#ff4d6d',
+      desc: (g) => `Deal ${g} damage to giant bosses`,
+      goal: (tier) => 320 + tier * 170,
+      reward: (tier, wave) => ({ type: 'score', amount: 650 + wave * 40 + tier * 220 }),
+    },
+    {
+      id: 'wave', title: 'DEEP RUN', color: '#5d8cff',
+      desc: (g) => `Reach wave ${pad(g)}`,
+      goal: (tier, wave) => Math.max(2, wave + 2),
+      reward: (tier, wave) => ({ type: 'overdrive', amount: 9, bonus: 260 + wave * 28 + tier * 120 }),
+    },
+  ];
+
+  const DAILY_DEFS = [
+    { id: 'kills', title: 'PURGE ORDER', event: 'kill', goal: 45, desc: (g) => `Destroy ${g} hostiles today`, reward: '+1,000 score · full repair · overdrive' },
+    { id: 'score', title: 'SCORE DIRECTIVE', event: 'score', goal: 7500, desc: (g) => `Earn ${formatScore(g)} score today`, reward: '+1,000 score · full repair · overdrive' },
+    { id: 'wave', title: 'DEEP RUN', event: 'wave', goal: 6, desc: (g) => `Reach Wave ${g} today`, reward: '+1,000 score · full repair · overdrive' },
+    { id: 'contracts', title: 'CONTRACT HUNTER', event: 'contract', goal: 5, desc: (g) => `Complete ${g} contracts today`, reward: '+1,000 score · full repair · overdrive' },
+  ];
 
   const WAVE_FLAVOR = [
     'CLEAR THE ZONE', 'MORE HOSTILES INBOUND', 'KEEP MOVING', 'HOLD THE LINE',
@@ -223,13 +386,23 @@
     hudScore: $('hud-score'), hudTime: $('hud-time'), hudBest: $('hud-best'),
     bossBar: $('boss-bar'), bossTier: $('boss-tier'), bossName: $('boss-name'), bossPhase: $('boss-phase'), bossFill: $('boss-fill'),
     dashMeter: $('dash-meter'), dashRing: $('dash-ring'), dashStatus: $('dash-status'),
+    btnOptionsHud: $('btn-options-hud'), buffChip: $('buff-chip'), buffTimer: $('buff-timer'),
+    missionPanel: $('mission-panel'), missionList: $('mission-list'), missionCount: $('mission-count'),
+    missionTicker: $('mission-ticker'), tickerTag: $('ticker-tag'), tickerTitle: $('ticker-title'), tickerProg: $('ticker-prog'), tickerFill: $('ticker-fill'),
+    toasts: $('toasts'),
+    touchControls: $('touch-controls'), btnDashTouch: $('btn-dash-touch'), touchDashRing: $('touch-dash-ring'),
     banner: $('banner'), bannerKicker: $('banner-kicker'), bannerTitle: $('banner-title'), bannerSub: $('banner-sub'),
-    screenMenu: $('screen-menu'), menuBest: $('menu-best'), btnStart: $('btn-start'),
+    screenMenu: $('screen-menu'), menuBest: $('menu-best'), btnStart: $('btn-start'), btnOptionsMenu: $('btn-options-menu'),
+    frameOptions: $('frame-options'), dailyTitle: $('daily-title'), dailyDesc: $('daily-desc'), dailyProg: $('daily-prog'),
+    dailyFill: $('daily-fill'), dailyState: $('daily-state'), menuDaily: $('menu-daily'),
     screenLevelup: $('screen-levelup'), levelupSub: $('levelup-sub'), levelupQueue: $('levelup-queue'), upgradeCards: $('upgrade-cards'),
-    screenPause: $('screen-pause'), btnResume: $('btn-resume'), btnRestartPause: $('btn-restart-pause'), btnQuit: $('btn-quit'),
+    screenPause: $('screen-pause'), btnResume: $('btn-resume'), btnOptionsPause: $('btn-options-pause'), btnRestartPause: $('btn-restart-pause'), btnQuit: $('btn-quit'),
     screenGameover: $('screen-gameover'), gameoverSub: $('gameover-sub'), goScore: $('go-score'), goBestBadge: $('go-best-badge'),
     goWave: $('go-wave'), goKills: $('go-kills'), goTime: $('go-time'), goLevel: $('go-level'), goCombo: $('go-combo'),
-    btnRetry: $('btn-retry'), btnMenu: $('btn-menu'),
+    goContracts: $('go-contracts'), goDaily: $('go-daily'), btnRetry: $('btn-retry'), btnShare: $('btn-share'), btnMenu: $('btn-menu'),
+    screenOptions: $('screen-options'), optInput: $('opt-input'), optDifficulty: $('opt-difficulty'), optDifficultyDesc: $('opt-difficulty-desc'),
+    optAssist: $('opt-assist'), optStickSize: $('opt-sticksize'), optShake: $('opt-shake'), optVolume: $('opt-volume'), optVolumeVal: $('opt-volume-val'),
+    optLeftHanded: $('opt-lefthanded'), optDamage: $('opt-damage'), btnOptionsBack: $('btn-options-back'), btnOptionsReset: $('btn-options-reset'),
   };
 
   const overlayEls = {
@@ -237,6 +410,7 @@
     levelup: ui.screenLevelup,
     pause: ui.screenPause,
     gameover: ui.screenGameover,
+    options: ui.screenOptions,
   };
 
   /* ───────────────────────────── Sound engine ───────────────────────────── */
@@ -248,6 +422,7 @@
     let musicBus = null;
     let noiseBuf = null;
     let muted = false;
+    let volume = 1;
     let musicTimer = null;
     let nextStepTime = 0;
     let stepIndex = 0;
@@ -271,7 +446,7 @@
       try {
         actx = new AC();
         master = actx.createGain();
-        master.gain.value = muted ? 0 : MASTER_VOL;
+        master.gain.value = muted ? 0 : MASTER_VOL * volume;
         master.connect(actx.destination);
 
         sfxBus = actx.createGain();
@@ -309,7 +484,15 @@
       if (actx && master) {
         const t = actx.currentTime;
         master.gain.cancelScheduledValues(t);
-        master.gain.setTargetAtTime(muted ? 0 : MASTER_VOL, t, 0.02);
+        master.gain.setTargetAtTime(muted ? 0 : MASTER_VOL * volume, t, 0.02);
+      }
+    }
+    function setVolume(v) {
+      volume = clamp(Number(v) || 0, 0, 1);
+      if (actx && master) {
+        const t = actx.currentTime;
+        master.gain.cancelScheduledValues(t);
+        master.gain.setTargetAtTime(muted ? 0 : MASTER_VOL * volume, t, 0.02);
       }
     }
     const isMuted = () => muted;
@@ -557,15 +740,21 @@
       }
     }
 
-    return { init, resume, setMuted, isMuted, play };
+    return { init, resume, setMuted, setVolume, isMuted, play };
   })();
 
   /* ───────────────────────────── Canvas & view ───────────────────────────── */
 
-  const view = { w: 1, h: 1, dpr: 1 };
+  const view = { w: 1, h: 1, dpr: 1, zoom: 1, worldW: 1, worldH: 1 };
   const camera = { x: 0, y: 0 };
   const mouse = { x: 640, y: 360, down: false, inside: true, overUI: false, initialized: false };
   const input = { keys: new Set() };
+  const touch = { moveX: 0, moveY: 0, aimX: 0, aimY: 0, aiming: false, pointers: { move: null, aim: null } };
+  const stickResetters = [];
+  let inputMode = 'desktop';
+  let settings = loadSettings();
+  let daily = loadDailyProgress();
+  let optionsReturn = 'menu';
 
   const glowCache = new Map();
   function getGlow(color) {
@@ -620,6 +809,7 @@
       score: 0, kills: 0, elapsed: 0, combo: 0, comboTimer: 0, maxCombo: 0,
       shake: 0, damageFlash: 0, healFlash: 0, hitstop: 0, crosshairPulse: 0,
       boss: null, pendingLevelUps: 0, healPity: 0, levelChoices: [],
+      missions: [], missionsCompleted: 0, missionsIssued: 0, waveDamaged: false,
     };
   }
 
@@ -631,36 +821,66 @@
       magnet: 135, xpGain: 1, dashCd: 1.5, dashTimer: 0, dashTime: 0, dashX: 1, dashY: 0,
       invuln: 0, fireTimer: 0, recoil: 0, level: 1, xp: 0, up: {},
       knockX: 0, knockY: 0, moveX: 0, moveY: 0, dead: false, thrusterAcc: 0, ghostAcc: 0,
+      scoreMult: 1, healBonus: 0, adrenaline: 0, overdrive: 0,
     };
   }
 
+  function detectInputMode() {
+    if (settings.input === 'touch' || settings.input === 'desktop') return settings.input;
+    const mm = window.matchMedia ? window.matchMedia.bind(window) : null;
+    const coarse = mm ? mm('(pointer: coarse)').matches : false;
+    const noHover = mm ? mm('(hover: none)').matches : false;
+    const hasTouch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
+    const uaMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    if (hasTouch && coarse && noHover) return 'touch';
+    if (hasTouch && uaMobile && (coarse || window.innerWidth <= 1024)) return 'touch';
+    return 'desktop';
+  }
+  function autoAimEnabled() {
+    return settings.assist === 'always' || (settings.assist === 'auto' && inputMode === 'touch');
+  }
+  function resetAllSticks() {
+    for (const reset of stickResetters) reset();
+  }
+  function setInputProfile(mode) {
+    const changed = mode !== inputMode || document.body.dataset.input !== mode;
+    inputMode = mode;
+    document.body.dataset.input = mode;
+    if (changed) resetAllSticks();
+    return changed;
+  }
+  function viewW() { return view.worldW || view.w; }
+  function viewH() { return view.worldH || view.h; }
+
   function clampCamX(x) {
+    const w = viewW();
     const min = -CAMERA_MARGIN;
-    const max = WORLD.w - view.w + CAMERA_MARGIN;
-    if (min > max) return (WORLD.w - view.w) / 2;
+    const max = WORLD.w - w + CAMERA_MARGIN;
+    if (min > max) return (WORLD.w - w) / 2;
     return clamp(x, min, max);
   }
   function clampCamY(y) {
+    const h = viewH();
     const min = -CAMERA_MARGIN;
-    const max = WORLD.h - view.h + CAMERA_MARGIN;
-    if (min > max) return (WORLD.h - view.h) / 2;
+    const max = WORLD.h - h + CAMERA_MARGIN;
+    if (min > max) return (WORLD.h - h) / 2;
     return clamp(y, min, max);
   }
   function cameraTargetFor(p) {
     let lookX = Math.cos(p.angle) * 34;
     let lookY = Math.sin(p.angle) * 34;
-    // During a boss fight, keep both the pilot and the Overseer in frame.
+    // During a boss fight, keep both the pilot and the giant boss in frame.
     if (game && game.boss && !game.boss.dead && game.state === 'playing') {
       const dx = game.boss.x - p.x;
       const dy = game.boss.y - p.y;
       const d = Math.hypot(dx, dy) || 1;
-      const shift = Math.min(150, d * 0.55);
+      const shift = Math.min(200, d * 0.55);
       lookX = (dx / d) * shift;
       lookY = (dy / d) * shift;
     }
     return {
-      x: clampCamX(p.x + lookX - view.w / 2),
-      y: clampCamY(p.y + lookY - view.h / 2),
+      x: clampCamX(p.x + lookX - viewW() / 2),
+      y: clampCamY(p.y + lookY - viewH() / 2),
     };
   }
   function resetCamera() {
@@ -673,6 +893,10 @@
     view.w = Math.max(1, window.innerWidth);
     view.h = Math.max(1, window.innerHeight);
     view.dpr = Math.min(2, window.devicePixelRatio || 1);
+    setInputProfile(detectInputMode());
+    view.zoom = inputMode === 'touch' ? clamp(Math.min(view.w, view.h) / 720, 0.64, 1) : 1;
+    view.worldW = view.w / view.zoom;
+    view.worldH = view.h / view.zoom;
     canvas.width = Math.round(view.w * view.dpr);
     canvas.height = Math.round(view.h * view.dpr);
     canvas.style.width = view.w + 'px';
@@ -727,7 +951,35 @@
   }
 
   function addShake(amount) {
-    game.shake = Math.min(22, Math.max(game.shake, amount));
+    const mult = settings.shake === 'off' ? 0 : settings.shake === 'low' ? 0.4 : 1;
+    game.shake = Math.min(22, Math.max(game.shake, amount * mult));
+  }
+
+  function haptic(pattern) {
+    if (inputMode !== 'touch') return;
+    try {
+      if (navigator.vibrate) navigator.vibrate(pattern);
+    } catch (err) { /* ignore */ }
+  }
+
+  /* ───────────────────────────── Toasts ───────────────────────────── */
+
+  function showToast(kicker, title, detail, accent = '#3df5ff', duration = 2800) {
+    if (!ui.toasts) return;
+    while (ui.toasts.children.length >= 3) ui.toasts.firstElementChild.remove();
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.style.setProperty('--toast-accent', accent);
+    el.innerHTML = `<span class="toast-kicker"></span><strong class="toast-title"></strong><p class="toast-detail"></p>`;
+    el.children[0].textContent = kicker || '';
+    el.children[1].textContent = title || '';
+    el.children[2].textContent = detail || '';
+    ui.toasts.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('show'));
+    window.setTimeout(() => {
+      el.classList.remove('show');
+      window.setTimeout(() => el.remove(), 350);
+    }, duration);
   }
 
   function explodeVisual(x, y, color, radius, count, shake) {
@@ -741,16 +993,238 @@
     addShake(shake);
   }
 
+  /* ───────────────────────────── Contracts, daily & scoring ───────────────────────────── */
+
+  let missionRefs = [];
+
+  function rewardLabel(reward) {
+    switch (reward.type) {
+      case 'heal': return `Repair ${reward.amount} HP · +${formatScore(reward.bonus)} score`;
+      case 'xp': return `+${reward.amount} XP · +${formatScore(reward.bonus)} score`;
+      case 'overdrive': return `${reward.amount}s Overdrive · +${formatScore(reward.bonus)} score`;
+      default: return `+${formatScore(reward.amount)} score`;
+    }
+  }
+
+  function getDailyDef() {
+    return DAILY_DEFS[daily.defIndex] || DAILY_DEFS[0];
+  }
+
+  function renderDailyUI() {
+    const def = getDailyDef();
+    const prog = Math.min(daily.progress, def.goal);
+    const pct = clamp(daily.progress / def.goal, 0, 1) * 100;
+    ui.dailyTitle.textContent = def.title;
+    ui.dailyDesc.textContent = def.claimed ? `${def.desc(def.goal)} — cache claimed. Come back tomorrow.` : `${def.desc(def.goal)} · ${def.reward}`;
+    ui.dailyProg.textContent = `${formatScore(prog)} / ${formatScore(def.goal)}`;
+    ui.dailyFill.style.width = pct.toFixed(1) + '%';
+    ui.dailyState.textContent = daily.claimed ? 'CLAIMED' : 'ACTIVE';
+    ui.menuDaily.classList.toggle('claimed', daily.claimed);
+  }
+
+  function progressDaily(event, amount) {
+    if (!daily || daily.claimed) return;
+    const def = getDailyDef();
+    if (def.event !== event) return;
+    if (event === 'wave') daily.progress = Math.max(daily.progress, amount);
+    else daily.progress += amount;
+    const completedNow = daily.progress >= def.goal;
+    daily.progress = Math.min(def.goal, daily.progress);
+    if (completedNow) daily.claimed = true;
+    saveDailyProgress();
+    renderDailyUI();
+    if (completedNow && game && game.state !== 'menu') {
+      awardScore(1000);
+      player.hp = player.maxHp;
+      player.overdrive = Math.max(player.overdrive || 0, 8);
+      game.healFlash = 1;
+      addShockwave(player.x, player.y, 180, 0.55, '#ffd166', 4);
+      emit(player.x, player.y, 28, '#ffd166', { speed: [80, 380], life: [0.3, 0.7], size: [1.3, 3], dotChance: 0.3 });
+      showToast('DAILY DIRECTIVE COMPLETE', def.title, '+1,000 score · full repair · 8s Overdrive', '#ffd166', 3800);
+      Sound.play('levelup');
+    }
+  }
+
+  function awardScore(amount) {
+    const value = Math.max(0, Math.round(amount || 0));
+    if (!value) return;
+    game.score += value;
+    if (game.state !== 'menu') progressDaily('score', value);
+  }
+
+  function pickMissionDef(excludeId) {
+    const taken = new Set(game.missions.map((m) => m.id));
+    if (excludeId) taken.add(excludeId);
+    let pool = MISSION_POOL.filter((d) => !taken.has(d.id));
+    if (!pool.length) pool = MISSION_POOL.filter((d) => d.id !== excludeId);
+    return pick(pool.length ? pool : MISSION_POOL);
+  }
+
+  function issueMission(def) {
+    const tier = 1 + Math.floor((game.missionsCompleted || 0) / 3);
+    const goal = Math.max(1, Math.round(def.goal(tier, game.wave)));
+    const reward = def.reward(tier, game.wave);
+    let progress = 0;
+    if (def.id === 'wave') progress = Math.min(goal, Math.max(0, game.wave));
+    else if (def.id === 'combo') progress = Math.min(goal, game.combo || 0);
+    return {
+      id: def.id, title: def.title, color: def.color, desc: def.desc(goal),
+      goal, progress, reward, completed: false, replaceTimer: 0,
+    };
+  }
+
+  function initMissions() {
+    game.missions = [];
+    game.missionsCompleted = 0;
+    game.missionsIssued = 0;
+    for (let i = 0; i < 3; i++) {
+      game.missions.push(issueMission(pickMissionDef()));
+      game.missionsIssued++;
+    }
+    buildMissionDom();
+  }
+
+  function buildMissionDom() {
+    ui.missionList.innerHTML = game.missions.map((m, i) => (
+      `<div class="mission-item" data-index="${i}" style="--m-color:${m.color}">` +
+      `<div class="mission-top"><span class="mission-title">${m.title}</span><span class="mission-prog" data-role="prog">0/${m.goal}</span></div>` +
+      `<i class="mission-bar"><b data-role="fill"></b></i>` +
+      `<span class="mission-reward">${rewardLabel(m.reward)}</span>` +
+      `</div>`
+    )).join('');
+    missionRefs = Array.from(ui.missionList.children).map((el) => ({
+      el,
+      prog: el.querySelector('[data-role="prog"]'),
+      fill: el.querySelector('[data-role="fill"]'),
+    }));
+    syncMissionHud(true);
+  }
+
+  function syncMissionHud(force = false) {
+    if (!ui.missionPanel) return;
+    const total = game.missions.length || 3;
+    const activeCount = game.missions.filter((m) => !m.completed).length;
+    const doneText = `DONE ${game.missionsCompleted || 0}`;
+    if (force || hudCache.missionDone !== doneText) {
+      hudCache.missionDone = doneText;
+      ui.missionCount.textContent = doneText;
+    }
+    for (let i = 0; i < missionRefs.length; i++) {
+      const m = game.missions[i];
+      const ref = missionRefs[i];
+      if (!m || !ref) continue;
+      const pct = clamp(m.progress / m.goal, 0, 1) * 100;
+      const progText = m.completed ? 'CLEAR' : `${Math.floor(Math.min(m.progress, m.goal))}/${m.goal}`;
+      if (ref.prog.textContent !== progText) ref.prog.textContent = progText;
+      const w = pct.toFixed(0) + '%';
+      if (ref.fill.style.width !== w) ref.fill.style.width = w;
+      const done = m.completed;
+      if (ref.el.classList.contains('done') !== done) ref.el.classList.toggle('done', done);
+    }
+    // Mobile ticker always shows the next unfinished contract.
+    let focusIdx = game.missions.findIndex((m) => m && !m.completed);
+    if (focusIdx === -1) focusIdx = 0;
+    const fm = game.missions[focusIdx];
+    if (fm) {
+      const tag = game.missions.every((m) => m.completed) ? 'REDEPLOYING' : `CONTRACT ${focusIdx + 1}/${total}`;
+      const prog = fm.completed ? 'CLEAR' : `${Math.floor(Math.min(fm.progress, fm.goal))}/${fm.goal}`;
+      const pct = (fm.completed ? 100 : clamp(fm.progress / fm.goal, 0, 1) * 100).toFixed(1) + '%';
+      if (force || hudCache.tickerTag !== tag) { hudCache.tickerTag = tag; ui.tickerTag.textContent = tag; }
+      if (force || hudCache.tickerTitle !== fm.title) {
+        hudCache.tickerTitle = fm.title;
+        ui.tickerTitle.textContent = fm.title;
+        ui.tickerTitle.style.color = fm.color;
+      }
+      if (force || hudCache.tickerProg !== prog) { hudCache.tickerProg = prog; ui.tickerProg.textContent = prog; }
+      if (force || hudCache.tickerFill !== pct) { hudCache.tickerFill = pct; ui.tickerFill.style.width = pct; ui.tickerFill.style.background = fm.color; }
+    }
+  }
+
+  function grantMissionReward(reward) {
+    switch (reward.type) {
+      case 'heal':
+        player.hp = Math.min(player.maxHp, player.hp + reward.amount);
+        game.healFlash = 0.9;
+        emit(player.x, player.y, 16, '#8cff6b', { speed: [60, 280], life: [0.25, 0.55], size: [1.2, 2.5], dotChance: 0.35 });
+        if (reward.bonus) awardScore(reward.bonus);
+        break;
+      case 'xp':
+        if (reward.bonus) awardScore(reward.bonus);
+        addXp(reward.amount);
+        break;
+      case 'overdrive':
+        player.overdrive = Math.max(player.overdrive || 0, reward.amount);
+        addShockwave(player.x, player.y, 100, 0.35, '#ffd166', 2.6);
+        emit(player.x, player.y, 12, '#ffd166', { speed: [60, 260], life: [0.2, 0.45], size: [1.1, 2.4], dotChance: 0.3 });
+        if (reward.bonus) awardScore(reward.bonus);
+        break;
+      default:
+        awardScore(reward.amount);
+        break;
+    }
+  }
+
+  function completeMission(m) {
+    if (!m || m.completed) return;
+    m.completed = true;
+    m.progress = m.goal;
+    m.replaceTimer = 2.1;
+    game.missionsCompleted += 1;
+    grantMissionReward(m.reward);
+    addFloater(player.x, player.y - 48, `CONTRACT CLEAR · ${m.title}`, '#ffd166', 16, { life: 1.2, vy: -44, vx: 0 });
+    showToast('CONTRACT COMPLETE', m.title, rewardLabel(m.reward), '#ffd166', 3200);
+    haptic([18, 35, 24]);
+    Sound.play('upgrade');
+    progressDaily('contract', 1);
+    syncMissionHud(true);
+  }
+
+  function trackMission(event, amount = 1, opts = {}) {
+    if (!game || !game.missions || !game.missions.length) return;
+    for (const m of game.missions) {
+      if (!m || m.completed || m.id !== event) continue;
+      if (opts.set) m.progress = Math.max(m.progress, amount);
+      else m.progress += amount;
+      m.progress = Math.min(m.goal, m.progress);
+      if (m.progress >= m.goal) completeMission(m);
+    }
+  }
+
+  function updateMissions(dt) {
+    let rebuilt = false;
+    for (let i = 0; i < game.missions.length; i++) {
+      const m = game.missions[i];
+      if (!m || !m.completed) continue;
+      m.replaceTimer -= dt;
+      if (m.replaceTimer <= 0) {
+        const next = issueMission(pickMissionDef(m.id));
+        game.missions[i] = next;
+        game.missionsIssued += 1;
+        rebuilt = true;
+        showToast('NEW CONTRACT', next.title, next.desc, next.color, 2600);
+        Sound.play('ui');
+      }
+    }
+    if (rebuilt) buildMissionDom();
+  }
+
+  function applyFrameToPlayer(p) {
+    const frame = FRAMES[settings.frame] || FRAMES.vanguard;
+    frame.apply(p);
+  }
+
   /* ───────────────────────────── Waves ───────────────────────────── */
 
   function buildWave(wave) {
     const entries = [];
     if (wave % 5 === 0) {
       const tier = wave / 5;
-      entries.push({ t: 1.5, type: 'boss', elite: false });
+      const bossType = BOSS_CYCLE[(tier - 1) % BOSS_CYCLE.length];
+      entries.push({ t: 1.7, type: bossType, elite: false });
       const adds = 3 + tier;
       for (let i = 0; i < adds; i++) {
-        entries.push({ t: 5.2 + i * 1.9, type: i % 3 === 2 ? 'spitter' : 'grunt', elite: false });
+        const addType = bossType === 'hive' ? (i % 2 === 0 ? 'mite' : 'grunt') : i % 3 === 2 ? 'spitter' : 'grunt';
+        entries.push({ t: 5.4 + i * 1.75, type: addType, elite: false });
       }
       if (tier >= 2) entries.push({ t: 8.5, type: 'splitter', elite: false });
       if (tier >= 3) entries.push({ t: 12.0, type: 'brute', elite: false });
@@ -758,7 +1232,8 @@
       return entries;
     }
 
-    const count = Math.min(42, Math.round(5 + wave * 1.65));
+    const diff = DIFFICULTIES[settings.difficulty] || DIFFICULTIES.pilot;
+    const count = Math.min(46, Math.round((5 + wave * 1.65) * diff.count));
     const interval = clamp(0.74 - wave * 0.024, 0.3, 0.74);
     let t = 1.05;
     for (let i = 0; i < count; i++) {
@@ -786,21 +1261,27 @@
     game.wave += 1;
     game.waveActive = true;
     game.waveTimer = 0;
+    game.waveDamaged = false;
     game.spawnQueue = buildWave(game.wave);
     game.spawnCursor = 0;
 
+    trackMission('wave', game.wave, { set: true });
+    progressDaily('wave', game.wave);
+
     if (game.wave % 5 === 0) {
       const tier = game.wave / 5;
+      const bossType = BOSS_CYCLE[(tier - 1) % BOSS_CYCLE.length];
+      const bossDef = ENEMY_TYPES[bossType] || ENEMY_TYPES.boss;
       showBanner({
-        kicker: '// WARNING · MASSIVE SIGNATURE',
-        title: 'OVERSEER INBOUND',
-        sub: `BOSS WAVE ${pad(game.wave)} · TIER ${roman(tier)} · SURVIVE THE BARRAGE`,
-        accent: '#ff4d6d', variant: 'danger', duration: 2500,
+        kicker: `// WARNING · ${bossDef.bossTitle || 'MASSIVE SIGNATURE'}`,
+        title: `${bossDef.name.replace(/^THE /, '')} INBOUND`,
+        sub: `GIANT BOSS WAVE ${pad(game.wave)} · TIER ${roman(tier)} · SURVIVE THE BARRAGE`,
+        accent: bossDef.color, variant: 'danger', duration: 2600,
       });
       Sound.play('boss');
     } else {
       const sub = game.wave === 1
-        ? 'WASD MOVE · MOUSE AIM · HOLD TO FIRE · SPACE DASH'
+        ? (inputMode === 'touch' ? 'LEFT STICK MOVE · RIGHT STICK AIM + FIRE · DASH' : 'WASD MOVE · MOUSE AIM · HOLD TO FIRE · SPACE DASH')
         : pick(WAVE_FLAVOR);
       showBanner({
         kicker: '// HOSTILE SIGNAL DETECTED',
@@ -814,8 +1295,10 @@
 
   function endWave() {
     game.waveActive = false;
-    const bonus = 40 + game.wave * 25;
-    game.score += bonus;
+    const diff = DIFFICULTIES[settings.difficulty] || DIFFICULTIES.pilot;
+    const bonus = Math.round((40 + game.wave * 25) * diff.scoreMult);
+    awardScore(bonus);
+    if (!game.waveDamaged) trackMission('flawless', 1);
     const heal = Math.min(8, player.maxHp - player.hp);
     if (heal > 0.5) {
       player.hp = Math.min(player.maxHp, player.hp + heal);
@@ -833,14 +1316,14 @@
   }
 
   function findSpawnPos(radius, isBoss) {
-    const margin = radius + 46;
+    const margin = radius + 52;
     for (let i = 0; i < 42; i++) {
       const a = rand(0, TAU);
-      const d = isBoss ? rand(360, 500) : rand(340, 640);
+      const d = isBoss ? rand(310, 440) : rand(340, 640);
       const x = clamp(player.x + Math.cos(a) * d, margin, WORLD.w - margin);
       const y = clamp(player.y + Math.sin(a) * d, margin, WORLD.h - margin);
       const realD = Math.hypot(x - player.x, y - player.y);
-      if (realD > (isBoss ? 300 : 270) && (realD < 760 || i > 22)) return { x, y };
+      if (realD > (isBoss ? 280 : 270) && (realD < 760 || i > 22)) return { x, y };
     }
     return {
       x: clamp(player.x + (Math.random() < 0.5 ? -1 : 1) * rand(340, 520), margin, WORLD.w - margin),
@@ -851,7 +1334,7 @@
   function createSpawnMarker(type, elite) {
     const base = ENEMY_TYPES[type];
     const pos = findSpawnPos(base.radius, !!base.isBoss);
-    const dur = base.isBoss ? 1.45 : 0.9;
+    const dur = base.isBoss ? 1.85 : 0.9;
     game.spawnMarkers.push({ x: pos.x, y: pos.y, type, elite, timer: dur, duration: dur });
   }
 
@@ -882,18 +1365,20 @@
     const base = ENEMY_TYPES[type];
     if (!base) return null;
     const boss = !!base.isBoss;
+    const diff = DIFFICULTIES[settings.difficulty] || DIFFICULTIES.pilot;
     const tier = boss ? Math.max(1, Math.round(Math.max(5, game.wave) / 5)) : 0;
     const wave = Math.max(1, game.wave);
     const hpMul = boss
-      ? 1 + (tier - 1) * 0.95
+      ? 1 + (tier - 1) * 0.85
       : 1 + (wave - 1) * 0.16 + Math.pow(wave / 8, 2.1) * 0.2;
-    const dmgMul = Math.min(2.0, 1 + (wave - 1) * 0.028);
-    const r = base.radius * (elite ? 1.22 : 1);
-    const maxHp = base.hp * hpMul * (elite ? 2.1 : 1);
+    const dmgMul = Math.min(2.0, 1 + (wave - 1) * 0.028) * diff.enemyDmg;
+    const r = boss ? base.radius * (1 + (tier - 1) * 0.07) : base.radius * (elite ? 1.22 : 1);
+    const maxHp = base.hp * hpMul * (elite ? 2.1 : 1) * diff.enemyHp;
+    const attackKinds = base.attackKinds || ['radial', 'fan'];
 
     const e = {
       id: nextEntityId++, type, x, y, r, hp: maxHp, maxHp,
-      speed: base.speed * (boss ? 1 + (tier - 1) * 0.08 : 1 + Math.min(0.26, (wave - 1) * 0.012)) * (elite ? 0.92 : 1),
+      speed: base.speed * diff.enemySpeed * (boss ? 1 + (tier - 1) * 0.06 : 1 + Math.min(0.26, (wave - 1) * 0.012)) * (elite ? 0.92 : 1),
       damage: base.damage * dmgMul, bulletDamage: (base.bulletDamage || 0) * dmgMul,
       xp: base.xp * (elite ? 2.2 : 1) * (boss ? 1 + (tier - 1) * 0.5 : 1),
       score: base.score * (elite ? 2 : 1) * (boss ? tier : 1),
@@ -901,10 +1386,13 @@
       angle: Math.atan2(player.y - y, player.x - x),
       age: 0, spawnAge: 0.4, hitFlash: 0, dead: false,
       elite: !!elite && !boss, boss,
+      bossKind: base.bossKind || null, bossTitle: base.bossTitle || '', bossName: base.name,
+      attackKinds, attackIndex: Math.max(0, attackKinds.length - 1),
       knockX: 0, knockY: 0, pushX: 0, pushY: 0,
       wobble: rand(0, TAU), strafeDir: Math.random() < 0.5 ? -1 : 1,
       fireTimer: rand(0.7, 1.9), windup: 0, windupMax: 0.44,
-      attackTimer: 2.0, nextKind: 'radial', windupKind: 'radial', windupMax: 0.62,
+      attackTimer: 2.0, nextKind: attackKinds[0], windupKind: attackKinds[0],
+      windupMax: boss ? (BOSS_WINDUP[attackKinds[0]] || 0.62) : 0.44,
       tier, phase: 1, enraged: false,
     };
 
@@ -912,11 +1400,11 @@
     if (boss) game.boss = e;
 
     if (opts.spawnFx !== false) {
-      addShockwave(x, y, boss ? 180 : r * 4.2, 0.45, e.elite ? '#ffd166' : base.color, boss ? 4 : 2.4);
-      emit(x, y, boss ? 28 : 9, e.elite ? '#ffd166' : base.color, {
-        speed: [40, boss ? 420 : 220], life: [0.2, 0.5], size: [1.1, 2.6], dotChance: 0.25,
+      addShockwave(x, y, boss ? Math.max(190, r * 2.6) : r * 4.2, 0.45, e.elite ? '#ffd166' : base.color, boss ? 4 : 2.4);
+      emit(x, y, boss ? 34 : 9, e.elite ? '#ffd166' : base.color, {
+        speed: [40, boss ? 480 : 220], life: [0.2, 0.55], size: [1.1, 2.6], dotChance: 0.25,
       });
-      if (boss) addShake(7);
+      if (boss) addShake(9);
     }
     return e;
   }
@@ -1030,7 +1518,7 @@
         e.y += (mvy * ms + e.knockY + clamp(e.pushY, -30, 30) * 6) * dt;
       }
 
-      const wallPad = e.boss ? 58 : e.r + 18;
+      const wallPad = e.boss ? e.r + 24 : e.r + 18;
       e.x = clamp(e.x, wallPad, WORLD.w - wallPad);
       e.y = clamp(e.y, wallPad, WORLD.h - wallPad);
 
@@ -1059,16 +1547,17 @@
     e.angle = Math.atan2(player.y - e.y, player.x - e.x);
     let mvx = 0;
     let mvy = 0;
-    if (dist > 235) {
+    const pref = e.r + (e.bossKind === 'colossus' ? 100 : 125);
+    if (dist > pref + 75) {
       mvx = nx; mvy = ny;
-    } else if (dist < 160) {
+    } else if (dist < pref - 25) {
       mvx = -nx; mvy = -ny;
     } else {
       mvx = -ny * e.strafeDir * 0.7;
       mvy = nx * e.strafeDir * 0.7;
     }
     if (Math.random() < 0.12 * dt) e.strafeDir *= -1;
-    const edge = 170;
+    const edge = e.r + 70;
     if (e.x < edge) mvx += (edge - e.x) / edge;
     if (e.x > WORLD.w - edge) mvx -= (e.x - (WORLD.w - edge)) / edge;
     if (e.y < edge) mvy += (edge - e.y) / edge;
@@ -1080,21 +1569,26 @@
       e.windup -= dt;
       if (e.windup <= 0) {
         e.windup = 0;
-        if (e.windupKind === 'radial') bossRadial(e);
+        const kind = e.windupKind;
+        if (kind === 'radial') bossRadial(e);
+        else if (kind === 'slam') bossSlam(e);
+        else if (kind === 'spiral') bossSpiral(e);
         else bossFan(e);
       }
     } else {
       e.attackTimer -= dt;
       if (e.attackTimer <= 0) {
-        e.windupKind = e.nextKind;
-        e.nextKind = e.nextKind === 'radial' ? 'fan' : 'radial';
-        e.windup = e.windupKind === 'radial' ? 0.62 : 0.42;
+        const kinds = e.attackKinds && e.attackKinds.length ? e.attackKinds : ['radial', 'fan'];
+        e.attackIndex = ((e.attackIndex || 0) + 1) % kinds.length;
+        e.windupKind = kinds[e.attackIndex];
+        e.nextKind = kinds[(e.attackIndex + 1) % kinds.length];
+        e.windup = (BOSS_WINDUP[e.windupKind] || 0.6) * (e.enraged ? 0.82 : 1);
         e.windupMax = e.windup;
       }
     }
 
-    const enragedMul = e.enraged ? 1.3 : 1;
-    const speedMul = e.windup > 0 ? 0.22 : 1;
+    const enragedMul = e.enraged ? 1.32 : 1;
+    const speedMul = e.windup > 0 ? 0.2 : 1;
     e.x += (mvx * e.speed * enragedMul * speedMul + e.knockX) * dt;
     e.y += (mvy * e.speed * enragedMul * speedMul + e.knockY) * dt;
   }
@@ -1119,43 +1613,106 @@
     Sound.play('enemyShoot');
   }
 
-  function bossBullet(x, y, angle, speed, r, color, damage) {
+  function bossBullet(x, y, angle, speed, r, color, damage, delay = 0) {
     game.enemyBullets.push({
       x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-      r, damage, color, life: 6.5, dead: false,
+      r, damage, color, life: 6.5, delay, maxDelay: delay, dead: false,
     });
   }
 
-  function bossRadial(e) {
-    const count = 12 + Math.min(10, e.tier * 2) + (e.enraged ? 2 : 0);
-    const speed = 200 + Math.min(90, e.tier * 12);
-    const offset = rand(0, TAU);
-    for (let i = 0; i < count; i++) {
-      const a = offset + (i * TAU) / count;
-      bossBullet(e.x + Math.cos(a) * (e.r * 0.72), e.y + Math.sin(a) * (e.r * 0.72), a, speed, 6.5, '#ff4d6d', e.bulletDamage);
+  function bossRing(e, opts) {
+    for (let i = 0; i < opts.count; i++) {
+      const a = (opts.offset || 0) + (i * TAU) / opts.count;
+      bossBullet(
+        e.x + Math.cos(a) * (e.r * 0.55), e.y + Math.sin(a) * (e.r * 0.55),
+        a, opts.speed, opts.radius, opts.color, e.bulletDamage, opts.delay || 0
+      );
     }
-    addShockwave(e.x, e.y, e.r * 2.7, 0.36, '#ff4d6d', 4);
-    emit(e.x, e.y, 20, '#ff4d6d', { speed: [140, 420], life: [0.2, 0.45], size: [1.2, 2.6], drag: 3, dotChance: 0.2 });
-    addShake(4.5);
+  }
+
+  function bossRadial(e) {
+    const count = 12 + Math.min(10, e.tier * 2) + (e.enraged ? 4 : 0);
+    const speed = 200 + Math.min(110, e.tier * 12) + (e.enraged ? 20 : 0);
+    const offset = rand(0, TAU);
+    bossRing(e, { count, speed, radius: 6.5, color: '#ff4d6d', offset, delay: 0 });
+    if (e.enraged || e.phase >= 3) {
+      bossRing(e, { count: Math.max(10, count - 4), speed: speed * 0.78, radius: 5.6, color: '#ff8a45', offset: offset + 0.22, delay: 0.3 });
+    }
+    addShockwave(e.x, e.y, e.r * 3, 0.4, '#ff4d6d', 4.5);
+    emit(e.x, e.y, 26, '#ff4d6d', { speed: [140, 460], life: [0.2, 0.5], size: [1.2, 2.8], drag: 3, dotChance: 0.2 });
+    addShake(5.5);
     Sound.play('bossShoot');
-    e.attackTimer = e.enraged ? 1.2 : 1.85;
+    e.attackTimer = e.enraged ? 1.18 : 1.8;
   }
 
   function bossFan(e) {
     const count = e.enraged ? 7 : 5;
-    const spread = 0.15;
-    const speed = 300 + Math.min(90, e.tier * 14);
-    const start = e.x + Math.cos(e.angle) * (e.r * 0.8);
-    const startY = e.y + Math.sin(e.angle) * (e.r * 0.8);
+    const spread = 0.145;
+    const speed = 300 + Math.min(100, e.tier * 14);
+    const start = e.x + Math.cos(e.angle) * (e.r * 0.84);
+    const startY = e.y + Math.sin(e.angle) * (e.r * 0.84);
     for (let i = 0; i < count; i++) {
       const a = e.angle + (i - (count - 1) / 2) * spread;
       bossBullet(start, startY, a, speed, 6, '#ff8a45', e.bulletDamage);
     }
-    emit(start, startY, 14, '#ff8a45', { angle: e.angle, spread: 0.85, speed: [120, 420], life: [0.15, 0.35], size: [1.1, 2.5], drag: 4, dotChance: 0.2 });
-    addShockwave(start, startY, 70, 0.28, '#ff8a45', 2.5);
-    addShake(2.5);
+    emit(start, startY, 16, '#ff8a45', { angle: e.angle, spread: 0.85, speed: [120, 420], life: [0.15, 0.38], size: [1.1, 2.5], drag: 4, dotChance: 0.2 });
+    addShockwave(start, startY, e.r * 0.95, 0.3, '#ff8a45', 2.8);
+    addShake(3);
     Sound.play('bossShoot');
-    e.attackTimer = e.enraged ? 0.9 : 1.35;
+    e.attackTimer = e.enraged ? 0.88 : 1.32;
+  }
+
+  function bossSlam(e) {
+    // Colossus ground slam: wave after wave of expanding bullet rings.
+    const rings = e.enraged ? 4 : 3;
+    const baseCount = 20 + Math.min(8, e.tier * 2);
+    for (let k = 0; k < rings; k++) {
+      bossRing(e, {
+        count: baseCount - k * 2,
+        speed: 162 + k * 62,
+        radius: 7.1 - k * 0.45,
+        color: k % 2 ? '#ffd166' : '#ff6a3d',
+        offset: rand(0, TAU),
+        delay: k * 0.27,
+      });
+    }
+    // A short aimed fan right after the slam.
+    const fanCount = e.enraged ? 5 : 3;
+    for (let i = 0; i < fanCount; i++) {
+      const a = e.angle + (i - (fanCount - 1) / 2) * 0.16;
+      bossBullet(e.x + Math.cos(a) * e.r * 0.8, e.y + Math.sin(a) * e.r * 0.8, a, 325, 6, '#ffe6a8', e.bulletDamage, 0.14);
+    }
+    addShockwave(e.x, e.y, e.r * 4.7, 0.72, '#ff8a3d', 7.5);
+    addShockwave(e.x, e.y, e.r * 3.0, 0.46, '#ffd166', 4);
+    emit(e.x, e.y, 42, '#ff8a3d', { speed: [120, 560], life: [0.25, 0.65], size: [1.3, 3.1], drag: 2.8, dotChance: 0.22 });
+    addShake(13);
+    Sound.play('bossShoot');
+    e.attackTimer = e.enraged ? 1.5 : 2.2;
+  }
+
+  function bossSpiral(e) {
+    // Hive Queen spiral stream + summoned swarm.
+    const arms = e.enraged ? 4 : 3;
+    const steps = e.enraged ? 26 : 20;
+    const speed = 212 + Math.min(82, e.tier * 10);
+    const baseA = rand(0, TAU);
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    for (let k = 0; k < steps; k++) {
+      const a = baseA + dir * k * 0.19;
+      for (let arm = 0; arm < arms; arm++) {
+        const ang = a + (arm * TAU) / arms;
+        bossBullet(
+          e.x + Math.cos(ang) * e.r * 0.56, e.y + Math.sin(ang) * e.r * 0.56,
+          ang, speed, 6.1, k % 4 === 0 ? '#8cff6b' : '#ff3ec8', e.bulletDamage, k * 0.045
+        );
+      }
+    }
+    bossSummon(e, e.enraged ? ['mite', 'mite', 'mite'] : ['mite', 'mite']);
+    addShockwave(e.x, e.y, e.r * 3.4, 0.5, '#ff3ec8', 5);
+    emit(e.x, e.y, 30, '#ff3ec8', { speed: [110, 440], life: [0.22, 0.55], size: [1.2, 2.8], drag: 3, dotChance: 0.25 });
+    addShake(6);
+    Sound.play('bossShoot');
+    e.attackTimer = e.enraged ? 1.38 : 1.95;
   }
 
   function bossSummon(e, types) {
@@ -1164,7 +1721,7 @@
     for (let i = 0; i < n; i++) {
       const type = types[i];
       const a = baseA + (i / n) * TAU;
-      const rr = e.r + 88 + rand(0, 36);
+      const rr = e.r + 78 + rand(0, 34);
       const x = clamp(e.x + Math.cos(a) * rr, 70, WORLD.w - 70);
       const y = clamp(e.y + Math.sin(a) * rr, 70, WORLD.h - 70);
       const add = spawnEnemy(type, x, y, false, { spawnFx: true });
@@ -1179,23 +1736,30 @@
   function bossPhase(e, phase) {
     e.phase = phase;
     let adds;
-    if (phase === 2) {
+    if (e.bossKind === 'colossus') {
+      if (phase === 2) adds = e.tier >= 2 ? ['grunt', 'grunt', 'spitter'] : ['grunt', 'grunt', 'grunt'];
+      else adds = e.tier >= 2 ? ['brute', 'spitter', 'grunt'] : ['spitter', 'grunt', 'grunt', 'grunt'];
+    } else if (e.bossKind === 'hive') {
+      if (phase === 2) adds = ['mite', 'mite', 'mite', 'splitter'];
+      else adds = ['mite', 'mite', 'mite', 'mite', 'splitter'];
+    } else if (phase === 2) {
       adds = e.tier >= 2 ? ['grunt', 'grunt', 'spitter'] : ['grunt', 'grunt', 'grunt'];
     } else {
-      e.enraged = true;
       adds = e.tier >= 2 ? ['spitter', 'spitter', 'grunt', 'grunt'] : ['spitter', 'grunt', 'grunt'];
     }
+    if (phase === 3) e.enraged = true;
     bossSummon(e, adds);
-    addShockwave(e.x, e.y, e.r * 4.2, 0.55, '#ffd166', 5);
-    addShake(10);
+    addShockwave(e.x, e.y, e.r * 4.6, 0.6, '#ffd166', 5.5);
+    addShake(11);
     Sound.play('bossPhase');
     game.floaters = game.floaters.filter((f) => f.text !== 'PHASE II' && f.text !== 'ENRAGED');
-    addFloater(e.x, e.y - e.r - 34, phase === 2 ? 'PHASE II' : 'ENRAGED', '#ffd166', 22, { life: 1.05, vy: -34 });
-    emit(e.x, e.y, 30, '#ffd166', { speed: [120, 520], life: [0.3, 0.7], size: [1.4, 3.2], dotChance: 0.25 });
+    addFloater(e.x, e.y - e.r - 30, phase === 2 ? 'PHASE II' : 'ENRAGED', '#ffd166', 24, { life: 1.1, vy: -34 });
+    emit(e.x, e.y, 36, '#ffd166', { speed: [120, 560], life: [0.3, 0.75], size: [1.4, 3.2], dotChance: 0.25 });
   }
 
   function damageEnemy(e, amount, crit, dirx, diry, hitX, hitY) {
     if (e.dead) return;
+    const dealt = Math.min(e.hp, amount);
     e.hp -= amount;
     e.hitFlash = 0.09;
     if (!e.boss) {
@@ -1203,18 +1767,23 @@
       e.knockX += (dirx || 0) * kf;
       e.knockY += (diry || 0) * kf;
     }
+    if (e.boss) trackMission('bossDamage', dealt);
     const dmg = Math.max(1, Math.round(amount));
     // place damage numbers near the enemy, not at the bullet (which may have flown on)
-    addFloater(
-      e.x + rand(-e.r * 0.3, e.r * 0.3),
-      e.y - e.r * 0.55,
-      crit ? `${dmg}!` : String(dmg),
-      crit ? '#ffd166' : '#e9f8ff',
-      crit ? 19 : 13,
-      { life: crit ? 0.8 : 0.58, vy: crit ? -68 : -50 }
-    );
-    if (crit) Sound.play('crit');
-    else Sound.play('hit');
+    if (settings.damageNumbers) {
+      addFloater(
+        e.x + rand(-e.r * 0.3, e.r * 0.3),
+        e.y - e.r * 0.55,
+        crit ? `${dmg}!` : String(dmg),
+        crit ? '#ffd166' : '#e9f8ff',
+        crit ? 19 : 13,
+        { life: crit ? 0.8 : 0.58, vy: crit ? -68 : -50 }
+      );
+    }
+    if (crit) {
+      trackMission('crit', 1);
+      Sound.play('crit');
+    } else Sound.play('hit');
 
     if (e.hp <= 0) {
       killEnemy(e);
@@ -1254,17 +1823,21 @@
     game.combo += 1;
     game.comboTimer = 3.2;
     if (game.combo > game.maxCombo) game.maxCombo = game.combo;
+    const diff = DIFFICULTIES[settings.difficulty] || DIFFICULTIES.pilot;
     const mult = 1 + Math.min(game.combo, 20) * 0.05;
-    const gainedScore = Math.round(e.score * mult);
-    game.score += gainedScore;
+    const gainedScore = Math.round(e.score * mult * diff.scoreMult * (player.scoreMult || 1));
+    awardScore(gainedScore);
+    trackMission('kill', 1);
+    trackMission('combo', game.combo, { set: true });
+    progressDaily('kill', 1);
 
     const big = e.r >= 30 || e.boss;
-    explodeVisual(e.x, e.y, e.color, e.r, e.boss ? 64 : big ? 28 : 15, e.boss ? 16 : big ? 6.5 : 3.2);
+    explodeVisual(e.x, e.y, e.color, e.r, e.boss ? 96 : big ? 28 : 15, e.boss ? 18 : big ? 6.5 : 3.2);
     if (e.boss) {
-      addShockwave(e.x, e.y, 470, 0.85, '#ffffff', 6);
-      addShockwave(e.x, e.y, 330, 0.65, '#ffd166', 4);
-      game.shake = 22;
-      game.hitstop = 0.13;
+      addShockwave(e.x, e.y, Math.max(520, e.r * 5.2), 0.95, '#ffffff', 7);
+      addShockwave(e.x, e.y, Math.max(360, e.r * 3.6), 0.72, '#ffd166', 5);
+      addShake(22);
+      game.hitstop = 0.14;
       Sound.play('bossDie');
     } else if (e.type === 'brute' || e.elite) {
       game.hitstop = 0.045;
@@ -1274,18 +1847,19 @@
     }
 
     if (e.elite || e.boss) {
-      addFloater(e.x, e.y - e.r - 10, `+${gainedScore}`, '#ffd166', 17, { life: 0.95, vy: -42 });
+      addFloater(e.x, e.y - e.r - 10, `+${gainedScore}`, '#ffd166', 18, { life: 1.0, vy: -42 });
     }
 
     // XP shards
-    const shards = e.boss ? 26 : e.elite ? Math.min(14, Math.ceil(e.xp / 4)) : Math.max(1, Math.min(10, Math.ceil(e.xp / 3)));
+    const shards = e.boss ? 34 : e.elite ? Math.min(14, Math.ceil(e.xp / 4)) : Math.max(1, Math.min(10, Math.ceil(e.xp / 3)));
     dropXp(e.x, e.y, e.xp, shards);
 
     // Health pickup with a soft pity system so dry streaks don't last forever
     if (e.boss) {
       spawnHeal(e.x, e.y);
+      spawnHeal(e.x, e.y);
     } else {
-      const chance = e.type === 'brute' ? 0.3 : e.elite ? 0.22 : 0.045;
+      const chance = e.type === 'brute' ? 0.3 : e.elite ? 0.22 : 0.045 + (player.healBonus || 0);
       game.healPity += chance;
       if (game.healPity >= 1) {
         game.healPity -= 1;
@@ -1325,8 +1899,8 @@
         game.enemies.some((other) => other !== e && !other.dead);
       if (othersAlive) {
         showBanner({
-          kicker: '// THREAT NEUTRALIZED', title: 'OVERSEER DOWN',
-          sub: 'SALVAGE SECURED · CLEAN UP THE REMNANTS', accent: '#ffd166', variant: 'clear', duration: 1800,
+          kicker: '// GIANT NEUTRALIZED', title: `${(e.bossName || 'BOSS').replace(/^THE /, '')} DOWN`,
+          sub: 'SALVAGE SECURED · CLEAN UP THE REMNANTS', accent: '#ffd166', variant: 'clear', duration: 1900,
         });
       }
     }
@@ -1336,6 +1910,7 @@
 
   function hurtPlayer(amount, sourceX, sourceY) {
     if (player.invuln > 0 || player.dashTime > 0 || game.state !== 'playing' || player.dead) return;
+    game.waveDamaged = true;
     player.hp -= amount;
     player.invuln = 0.85;
     const a = Math.atan2(player.y - sourceY, player.x - sourceX);
@@ -1343,6 +1918,7 @@
     player.knockY += Math.sin(a) * 430;
     game.damageFlash = 1;
     addShake(9 + Math.min(6, amount * 0.2));
+    haptic(35);
     Sound.play('hurt');
     emit(player.x, player.y, 14, '#ff4d6d', { speed: [70, 320], life: [0.2, 0.48], size: [1.2, 2.8], dotChance: 0.25 });
     addFloater(player.x, player.y - 28, `-${Math.max(1, Math.round(amount))}`, '#ff6b84', 16, { life: 0.8, vy: -56, vx: rand(-6, 6) });
@@ -1358,7 +1934,7 @@
     player.hp = 0;
     explodeVisual(player.x, player.y, '#3df5ff', 22, 54, 16);
     addShockwave(player.x, player.y, 340, 0.8, '#3df5ff', 5);
-    game.shake = 20;
+    addShake(20);
     game.damageFlash = 0;
     Sound.play('gameover');
 
@@ -1376,6 +1952,10 @@
     ui.goTime.textContent = formatTime(game.elapsed);
     ui.goLevel.textContent = String(player.level);
     ui.goCombo.textContent = String(game.maxCombo);
+    ui.goContracts.textContent = String(game.missionsCompleted || 0);
+    const ddef = getDailyDef();
+    ui.goDaily.textContent = `DAILY DIRECTIVE · ${ddef.title}: ${formatScore(Math.min(daily.progress, ddef.goal))} / ${formatScore(ddef.goal)}${daily.claimed ? ' · CLAIMED' : ' today'}`;
+    ui.btnShare.querySelector('span').textContent = 'SHARE SCORE';
     ui.menuBest.textContent = padScore(bestScore);
     ui.gameoverSub.textContent = newBest
       ? 'New personal best. The grid will remember that one.'
@@ -1386,10 +1966,49 @@
           : 'The swarm got lucky. Run it back.';
 
     mouse.down = false;
+    resetAllSticks();
     setState('gameover');
     showScreen('gameover');
     const ae = document.activeElement;
     if (ae && ae.blur) ae.blur();
+  }
+
+  async function shareScore() {
+    if (!game) return;
+    const diff = DIFFICULTIES[settings.difficulty] || DIFFICULTIES.pilot;
+    const text = `I scored ${formatScore(game.score)} on Wave ${Math.max(1, game.wave)} in NEON PURGE (${diff.label}) — ${game.missionsCompleted || 0} contracts cleared. Beat it: ${window.location.href.split('#')[0]}`;
+    let copied = false;
+    // Native share sheet on phones; desktop copies a ready-to-paste challenge.
+    if (inputMode === 'touch' && navigator.share) {
+      try {
+        await navigator.share({ title: 'NEON PURGE', text });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch (err) { copied = false; }
+    if (!copied) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { copied = document.execCommand('copy'); } catch (err) { copied = false; }
+      ta.remove();
+    }
+    const span = ui.btnShare.querySelector('span');
+    if (span) {
+      span.textContent = copied ? 'COPIED TO CLIPBOARD' : 'SHARE UNAVAILABLE';
+      window.setTimeout(() => { if (span) span.textContent = 'SHARE SCORE'; }, 2200);
+    }
+    if (copied) showToast('SCORE COPIED', `Wave ${Math.max(1, game.wave)} · ${formatScore(game.score)} pts`, 'Paste it in your group chat and challenge your friends.', '#3df5ff', 2600);
   }
 
   /* ───────────────────────────── Bullets & pickups ───────────────────────────── */
@@ -1479,6 +2098,11 @@
     for (let i = 0; i < arr.length; i++) {
       const b = arr[i];
       if (b.dead) continue;
+      if (b.delay > 0) {
+        b.delay -= dt;
+        if (b.delay > 0) continue;
+        b.delay = 0;
+      }
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.life -= dt;
@@ -1515,6 +2139,7 @@
     if (p.kind === 'xp') {
       emit(player.x, player.y, 3, '#8cff6b', { speed: [20, 95], life: [0.18, 0.42], size: [1, 2.1], dotChance: 0.5 });
       Sound.play('xp');
+      trackMission('xp', 1);
       addXp(p.value * player.xpGain);
     } else if (p.kind === 'heal') {
       const before = player.hp;
@@ -1596,11 +2221,17 @@
     addShockwave(player.x, player.y, 52, 0.3, '#3df5ff', 2.5);
     emit(player.x, player.y, 16, '#3df5ff', { speed: [80, 340], life: [0.18, 0.42], size: [1.2, 2.6], drag: 3.2, dotChance: 0.22 });
     addShake(2.4);
+    haptic(18);
     Sound.play('dash');
+    trackMission('dash', 1);
   }
 
   function shoot() {
-    player.fireTimer = 1 / player.fireRate;
+    const lowHp = player.hp / player.maxHp <= 0.45;
+    let rate = player.fireRate;
+    if (player.overdrive > 0) rate *= 1.4;
+    if (lowHp && player.adrenaline) rate *= 1 + player.adrenaline * 0.14;
+    player.fireTimer = 1 / Math.min(34, rate);
     const n = player.projectiles;
     const spacing = 0.085;
     for (let i = 0; i < n; i++) {
@@ -1625,23 +2256,45 @@
     emit(mx, my, 3 + Math.min(3, n), '#bffcff', {
       angle: player.angle, spread: 0.55, speed: [140, 420], life: [0.08, 0.2], size: [1, 2.3], drag: 6, dotChance: 0.25,
     });
-    game.shake = Math.min(20, Math.max(game.shake, 0.75));
+    addShake(0.75);
     Sound.play('shoot');
+  }
+
+  function findAutoTarget() {
+    let best = null;
+    let bestD = Infinity;
+    for (const e of game.enemies) {
+      if (e.dead) continue;
+      const dx = e.x - player.x;
+      const dy = e.y - player.y;
+      const d2 = dx * dx + dy * dy;
+      const range = e.boss ? 920 : 780;
+      if (d2 < range * range && d2 < bestD) {
+        bestD = d2;
+        best = e;
+      }
+    }
+    return best;
   }
 
   function updatePlayer(dt) {
     const k = input.keys;
-    let ix = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
-    let iy = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0);
+    let ix = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) + touch.moveX;
+    let iy = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) + touch.moveY;
     const il = Math.hypot(ix, iy);
-    if (il > 0) { ix /= il; iy /= il; }
+    if (il > 1) { ix /= il; iy /= il; }
     player.moveX = ix;
     player.moveY = iy;
 
     if (player.dashTimer > 0) player.dashTimer = Math.max(0, player.dashTimer - dt);
     if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
     if (player.fireTimer > 0) player.fireTimer = Math.max(0, player.fireTimer - dt);
+    if (player.overdrive > 0) player.overdrive = Math.max(0, player.overdrive - dt);
     player.recoil *= Math.exp(-11 * dt);
+    const lowHp = player.hp / player.maxHp <= 0.45;
+    let speedMul = 1;
+    if (player.overdrive > 0) speedMul *= 1.16;
+    if (lowHp && player.adrenaline) speedMul *= 1 + player.adrenaline * 0.06;
 
     if (player.dashTime > 0) {
       player.dashTime -= dt;
@@ -1666,8 +2319,8 @@
         player.vy *= 0.32;
       }
     } else {
-      const tvx = ix * player.speed;
-      const tvy = iy * player.speed;
+      const tvx = ix * player.speed * speedMul;
+      const tvy = iy * player.speed * speedMul;
       const sway = 1 - Math.exp(-18 * dt);
       player.vx += (tvx - player.vx) * sway;
       player.vy += (tvy - player.vy) * sway;
@@ -1703,11 +2356,32 @@
     player.x = clamp(player.x, pad, WORLD.w - pad);
     player.y = clamp(player.y, pad, WORLD.h - pad);
 
-    const mwx = mouse.x + camera.x;
-    const mwy = mouse.y + camera.y;
-    player.angle = Math.atan2(mwy - player.y, mwx - player.x);
+    // Aim + fire: touch stick > mouse > auto-aim assist fallback.
+    const touchAiming = touch.aiming && Math.hypot(touch.aimX, touch.aimY) > 0.15;
+    let firing = false;
+    const aimWithMouse = () => {
+      const mwx = camera.x + mouse.x / view.zoom;
+      const mwy = camera.y + mouse.y / view.zoom;
+      player.angle = Math.atan2(mwy - player.y, mwx - player.x);
+    };
+    if (touchAiming) {
+      player.angle = Math.atan2(touch.aimY, touch.aimX);
+      firing = true;
+    } else if (autoAimEnabled()) {
+      const target = findAutoTarget();
+      if (target) {
+        player.angle = Math.atan2(target.y - player.y, target.x - player.x);
+        firing = true;
+      } else if (inputMode !== 'touch') {
+        aimWithMouse();
+        firing = mouse.down;
+      }
+    } else if (inputMode !== 'touch') {
+      aimWithMouse();
+      firing = mouse.down;
+    }
 
-    if (mouse.down && player.fireTimer <= 0) shoot();
+    if (firing && player.fireTimer <= 0) shoot();
   }
 
   /* ───────────────────────────── Effect updates ───────────────────────────── */
@@ -1766,6 +2440,7 @@
     if (game.state !== 'playing') return;
 
     updateEffects(dt);
+    updateMissions(dt);
     updateWaves(dt);
 
     // cleanup dead things
@@ -1791,10 +2466,12 @@
 
   function updateMenuCamera(dt) {
     menuTime += dt;
-    const rangeX = Math.max(0, (WORLD.w - view.w) / 2 + CAMERA_MARGIN);
-    const rangeY = Math.max(0, (WORLD.h - view.h) / 2 + CAMERA_MARGIN);
-    const tx = WORLD.w / 2 - view.w / 2 + Math.sin(menuTime * 0.07) * Math.min(220, rangeX * 0.5);
-    const ty = WORLD.h / 2 - view.h / 2 + Math.cos(menuTime * 0.055) * Math.min(120, rangeY * 0.45);
+    const vw = viewW();
+    const vh = viewH();
+    const rangeX = Math.max(0, (WORLD.w - vw) / 2 + CAMERA_MARGIN);
+    const rangeY = Math.max(0, (WORLD.h - vh) / 2 + CAMERA_MARGIN);
+    const tx = WORLD.w / 2 - vw / 2 + Math.sin(menuTime * 0.07) * Math.min(220, rangeX * 0.5);
+    const ty = WORLD.h / 2 - vh / 2 + Math.cos(menuTime * 0.055) * Math.min(120, rangeY * 0.45);
     camera.x = clampCamX(tx);
     camera.y = clampCamY(ty);
   }
@@ -1823,9 +2500,10 @@
     // fine grid
     ctx.save();
     ctx.lineWidth = 1;
-    const minor = 64;
-    const ox = -mod(camera.x, minor);
-    const oy = -mod(camera.y, minor);
+    const zoom = view.zoom || 1;
+    const minor = 64 * zoom;
+    const ox = -mod(camera.x * zoom, minor);
+    const oy = -mod(camera.y * zoom, minor);
     ctx.beginPath();
     for (let x = ox; x < w + minor; x += minor) {
       const rx = Math.round(x) + 0.5;
@@ -1841,9 +2519,9 @@
     ctx.stroke();
 
     // major grid
-    const major = 256;
-    const mx = -mod(camera.x, major);
-    const my = -mod(camera.y, major);
+    const major = 256 * zoom;
+    const mx = -mod(camera.x * zoom, major);
+    const my = -mod(camera.y * zoom, major);
     ctx.beginPath();
     for (let x = mx; x < w + major; x += major) {
       const rx = Math.round(x) + 0.5;
@@ -1961,9 +2639,9 @@
 
   function drawDust(t) {
     const x0 = camera.x - 20;
-    const x1 = camera.x + view.w + 20;
+    const x1 = camera.x + viewW() + 20;
     const y0 = camera.y - 20;
-    const y1 = camera.y + view.h + 20;
+    const y1 = camera.y + viewH() + 20;
     for (let i = 0; i < dust.length; i++) {
       const d = dust[i];
       const y = mod(d.y - t * d.v, WORLD.h);
@@ -2045,7 +2723,7 @@
       const prog = 1 - clamp(m.timer / m.duration, 0, 1);
       const base = ENEMY_TYPES[m.type];
       const color = m.elite ? '#ffd166' : base.color;
-      const baseR = base.isBoss ? 62 : 24;
+      const baseR = base.isBoss ? base.radius * 1.08 : 24;
       ctx.save();
       ctx.translate(m.x, m.y);
       ctx.globalCompositeOperation = 'lighter';
@@ -2149,8 +2827,29 @@
     ctx.translate(player.x, player.y);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    drawGlow(0, 0, 78 + dashGlow * 32, '#3df5ff', 0.22 + dashGlow * 0.25);
+    drawGlow(0, 0, 78 + dashGlow * 32, player.overdrive > 0 ? '#ffd166' : '#3df5ff', 0.22 + dashGlow * 0.25 + (player.overdrive > 0 ? 0.14 : 0));
     ctx.restore();
+    if (player.overdrive > 0) {
+      ctx.save();
+      ctx.rotate(t * 1.6);
+      ctx.strokeStyle = 'rgba(255,209,102,.82)';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([7, 7]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 27 + Math.sin(t * 8) * 2, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (player.hp / player.maxHp <= 0.45 && player.adrenaline > 0) {
+      ctx.save();
+      ctx.rotate(-t * 1.2);
+      ctx.strokeStyle = 'rgba(255,107,132,.72)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 30, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.rotate(player.angle);
     ctx.translate(-player.recoil, 0);
     ctx.globalAlpha = alpha;
@@ -2438,60 +3137,211 @@
   }
 
   function drawBoss(e, t, flash, col) {
+    // Giant bosses keep their color under sustained fire; hits pulse a white rim instead.
+    const hit = !!flash;
+    flash = false;
+    col = e.color;
     const r = e.r;
+    const kind = e.bossKind || 'overseer';
     const pulse = 1 + Math.sin(e.age * 3) * 0.03;
+    const charging = e.windup > 0;
+    const charge = charging ? 1 - clamp(e.windup / (e.windupMax || 0.6), 0, 1) : 0;
+    const accent = kind === 'colossus' ? '#ffb03d' : kind === 'hive' ? '#8cff6b' : '#ffd166';
 
-    // outer polygons
-    ctx.save();
-    ctx.rotate(t * 0.45);
-    hexPath(0, 0, r * 1.12 * pulse, 6, 0);
-    ctx.strokeStyle = hexA(col, 0.75);
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.save();
-    ctx.rotate(-t * 0.8);
-    hexPath(0, 0, r * 0.94, 6, 0);
-    ctx.strokeStyle = hexA(flash ? '#ffffff' : e.enraged ? '#ffb03d' : e.color, 0.6);
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([10, 8]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-
-    // orbiting nodes
-    for (let i = 0; i < 4; i++) {
-      const a = t * 1.5 + (i * TAU) / 4;
+    // Ground telegraph while charging a huge attack.
+    if (charging) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = hexA(kind === 'colossus' ? '#ff8a3d' : kind === 'hive' ? '#ff3ec8' : '#ff4d6d', 0.32 + charge * 0.46);
+      ctx.lineWidth = 3 + charge * 3.5;
+      ctx.setLineDash([14, 12]);
+      ctx.lineDashOffset = -t * 34;
       ctx.beginPath();
-      ctx.arc(Math.cos(a) * r * 1.28, Math.sin(a) * r * 1.28, r * 0.115, 0, TAU);
-      ctx.fillStyle = flash ? '#ffffff' : '#ffd166';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(30,8,12,.85)';
-      ctx.lineWidth = 2;
+      ctx.arc(0, 0, r * (1.34 + charge * 1.25), 0, TAU);
       ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
     }
 
-    // main disc
+    if (kind === 'colossus') {
+      // Armored siege platform: rotating octagon armor + orbital fists.
+      ctx.save();
+      ctx.rotate(t * 0.24);
+      const sides = 8;
+      ctx.beginPath();
+      for (let i = 0; i < sides; i++) {
+        const a = (i * TAU) / sides;
+        const rr = r * (i % 2 === 0 ? 1.16 : 1.0) * pulse;
+        const x = Math.cos(a) * rr;
+        const y = Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      const armor = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.1, 0, 0, r * 1.16);
+      armor.addColorStop(0, flash ? 'rgba(255,255,255,.9)' : e.enraged ? 'rgba(132,36,10,.98)' : 'rgba(104,48,14,.97)');
+      armor.addColorStop(1, 'rgba(15,8,12,.98)');
+      ctx.fillStyle = armor;
+      ctx.fill();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 4.6;
+      ctx.stroke();
+      ctx.strokeStyle = hexA('#ffd166', 0.45);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < sides; i++) {
+        const a = (i * TAU) / sides;
+        ctx.moveTo(Math.cos(a) * r * 0.66, Math.sin(a) * r * 0.66);
+        ctx.lineTo(Math.cos(a) * r * 1.04, Math.sin(a) * r * 1.04);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      for (let i = 0; i < 4; i++) {
+        const a = -t * 0.9 + (i * TAU) / 4;
+        const fx = Math.cos(a) * r * 1.32;
+        const fy = Math.sin(a) * r * 1.32;
+        ctx.strokeStyle = hexA(col, 0.26);
+        ctx.lineWidth = Math.max(3, r * 0.06);
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * r * 0.88, Math.sin(a) * r * 0.88);
+        ctx.lineTo(fx, fy);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(fx, fy, r * 0.165, 0, TAU);
+        ctx.fillStyle = flash ? '#ffffff' : 'rgba(42,20,12,.96)';
+        ctx.fill();
+        ctx.strokeStyle = flash ? '#ffffff' : '#ffd166';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        if (!flash) {
+          ctx.beginPath();
+          ctx.arc(fx, fy, r * 0.06, 0, TAU);
+          ctx.fillStyle = '#ffb03d';
+          ctx.fill();
+        }
+      }
+
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.68, 0, TAU);
+      const core = ctx.createRadialGradient(-r * 0.18, -r * 0.18, r * 0.06, 0, 0, r * 0.68);
+      core.addColorStop(0, flash ? 'rgba(255,255,255,.95)' : e.enraged ? 'rgba(150,42,14,.98)' : 'rgba(102,42,14,.98)');
+      core.addColorStop(1, 'rgba(15,7,12,.98)');
+      ctx.fillStyle = core;
+      ctx.fill();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3.4;
+      ctx.stroke();
+
+      ctx.save();
+      ctx.rotate(-t * 0.55);
+      hexPath(0, 0, r * 0.48, 6, 0);
+      ctx.strokeStyle = hexA(flash ? '#ffffff' : '#ffd166', 0.52);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    } else if (kind === 'hive') {
+      // Organic cluster: six living lobes + orbiting swarm nodes.
+      ctx.save();
+      ctx.rotate(t * 0.32);
+      for (let i = 0; i < 6; i++) {
+        const a = (i * TAU) / 6;
+        const lx = Math.cos(a) * r * 0.5;
+        const ly = Math.sin(a) * r * 0.5;
+        const lr = r * (i % 2 === 0 ? 0.5 : 0.41) * pulse;
+        ctx.beginPath();
+        ctx.arc(lx, ly, lr, 0, TAU);
+        const lg = ctx.createRadialGradient(lx, ly, lr * 0.08, lx, ly, lr);
+        lg.addColorStop(0, flash ? 'rgba(255,255,255,.92)' : e.enraged ? 'rgba(126,22,78,.96)' : 'rgba(94,19,78,.95)');
+        lg.addColorStop(1, 'rgba(16,5,24,.97)');
+        ctx.fillStyle = lg;
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+        if (!flash) {
+          ctx.beginPath();
+          ctx.arc(lx, ly, lr * 0.22, 0, TAU);
+          ctx.fillStyle = i % 2 === 0 ? '#8cff6b' : '#ff8fd9';
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+
+      for (let i = 0; i < 6; i++) {
+        const a = -t * 1.15 + (i * TAU) / 6;
+        const nx = Math.cos(a) * r * 1.3;
+        const ny = Math.sin(a) * r * 1.3;
+        ctx.beginPath();
+        ctx.arc(nx, ny, r * 0.105, 0, TAU);
+        ctx.fillStyle = flash ? '#ffffff' : i % 2 === 0 ? '#8cff6b' : '#ffd166';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(24,6,26,.88)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      ctx.save();
+      ctx.rotate(-t * 0.6);
+      hexPath(0, 0, r * 0.62, 8, 0);
+      ctx.strokeStyle = hexA(flash ? '#ffffff' : e.color, 0.52);
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([9, 8]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    } else {
+      // Overseer: rotating hex rings and orbiting control nodes.
+      ctx.save();
+      ctx.rotate(t * 0.45);
+      hexPath(0, 0, r * 1.12 * pulse, 6, 0);
+      ctx.strokeStyle = hexA(col, 0.75);
+      ctx.lineWidth = 3.4;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.rotate(-t * 0.8);
+      hexPath(0, 0, r * 0.94, 6, 0);
+      ctx.strokeStyle = hexA(flash ? '#ffffff' : e.enraged ? '#ffb03d' : e.color, 0.6);
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([10, 8]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      for (let i = 0; i < 4; i++) {
+        const a = t * 1.5 + (i * TAU) / 4;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * r * 1.28, Math.sin(a) * r * 1.28, r * 0.115, 0, TAU);
+        ctx.fillStyle = flash ? '#ffffff' : '#ffd166';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(30,8,12,.85)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+
+    // Central armored disc shared by all giant bosses.
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.72, 0, TAU);
+    ctx.arc(0, 0, r * (kind === 'overseer' ? 0.72 : 0.52), 0, TAU);
     const bg = ctx.createRadialGradient(-r * 0.2, -r * 0.2, r * 0.08, 0, 0, r * 0.72);
-    bg.addColorStop(0, e.enraged ? 'rgba(124,18,34,.96)' : 'rgba(82,16,38,.95)');
+    bg.addColorStop(0, flash ? 'rgba(255,255,255,.92)' : e.enraged ? 'rgba(124,18,34,.96)' : kind === 'hive' ? 'rgba(88,18,86,.95)' : kind === 'colossus' ? 'rgba(112,44,14,.96)' : 'rgba(82,16,38,.95)');
     bg.addColorStop(1, 'rgba(14,7,20,.96)');
     ctx.fillStyle = bg;
     ctx.fill();
     ctx.strokeStyle = col;
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = 3.4;
     ctx.stroke();
 
-    // counter-rotating triangle
     ctx.save();
     ctx.rotate(-t * 0.7);
     ctx.beginPath();
+    const triR = r * (kind === 'overseer' ? 0.52 : 0.36);
     for (let i = 0; i < 3; i++) {
       const a = (i * TAU) / 3 - Math.PI / 2;
-      const px = Math.cos(a) * r * 0.52;
-      const py = Math.sin(a) * r * 0.52;
+      const px = Math.cos(a) * triR;
+      const py = Math.sin(a) * triR;
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     }
@@ -2501,36 +3351,62 @@
     ctx.stroke();
     ctx.restore();
 
-    // eye core
-    const charging = e.windup > 0;
-    const charge = charging ? 1 - clamp(e.windup / (e.windupMax || 0.5), 0, 1) : 0;
+    // Eye core(s)
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     drawGlow(0, 0, r * (0.55 + charge * 0.35), charging ? '#ffd166' : col, 0.65);
     ctx.restore();
-    ctx.beginPath();
-    ctx.arc(0, 0, r * (0.3 + charge * 0.08), 0, TAU);
-    ctx.fillStyle = flash ? '#ffffff' : charging ? '#ffe9b0' : '#ffd7dd';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,.6)';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-    const lx = Math.cos(e.angle) * r * 0.1;
-    const ly = Math.sin(e.angle) * r * 0.1;
-    ctx.beginPath();
-    ctx.arc(lx, ly, r * 0.13, 0, TAU);
-    ctx.fillStyle = e.enraged ? '#ff335f' : '#4b0b1c';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(lx - r * 0.035, ly - r * 0.035, r * 0.04, 0, TAU);
-    ctx.fillStyle = 'rgba(255,255,255,.82)';
-    ctx.fill();
+    if (kind === 'hive') {
+      for (let i = -1; i <= 1; i++) {
+        const ex = Math.cos(e.angle) * r * 0.16 - Math.sin(e.angle) * r * 0.2 * i;
+        const ey = Math.sin(e.angle) * r * 0.16 + Math.cos(e.angle) * r * 0.2 * i;
+        ctx.beginPath();
+        ctx.arc(ex, ey, r * (i === 0 ? 0.13 : 0.09), 0, TAU);
+        ctx.fillStyle = flash ? '#ffffff' : charging ? '#ffe9b0' : i === 0 ? '#ffd7dd' : '#b8ffb0';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(24,6,26,.85)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(Math.cos(e.angle) * r * 0.2, Math.sin(e.angle) * r * 0.2, r * 0.07, 0, TAU);
+      ctx.fillStyle = e.enraged ? '#ff3d6e' : '#3a0a24';
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * (0.3 + charge * 0.08), 0, TAU);
+      ctx.fillStyle = flash ? '#ffffff' : charging ? '#ffe9b0' : '#ffd7dd';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.6)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      const lx = Math.cos(e.angle) * r * 0.1;
+      const ly = Math.sin(e.angle) * r * 0.1;
+      ctx.beginPath();
+      ctx.arc(lx, ly, r * 0.13, 0, TAU);
+      ctx.fillStyle = e.enraged ? '#ff335f' : kind === 'colossus' ? '#5a1a06' : '#4b0b1c';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(lx - r * 0.035, ly - r * 0.035, r * 0.04, 0, TAU);
+      ctx.fillStyle = 'rgba(255,255,255,.82)';
+      ctx.fill();
+    }
     if (charging) {
-      ctx.strokeStyle = hexA('#ffd166', 0.7);
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = hexA(accent, 0.75);
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.86, -Math.PI / 2, -Math.PI / 2 + TAU * charge);
       ctx.stroke();
+    }
+    if (hit) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = 'rgba(255,255,255,.62)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.24, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -2579,12 +3455,12 @@
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const b of arr) {
-      if (!b.dead) drawGlow(b.x, b.y, b.r * 3.6 + 6, b.color, 0.8);
+      if (!b.dead && !(b.delay > 0)) drawGlow(b.x, b.y, b.r * 3.6 + 6, b.color, 0.8);
     }
     ctx.globalCompositeOperation = 'source-over';
     ctx.lineCap = 'round';
     for (const b of arr) {
-      if (b.dead) continue;
+      if (b.dead || b.delay > 0) continue;
       ctx.strokeStyle = hexA(b.color, 0.35);
       ctx.lineWidth = b.r * 1.3;
       ctx.beginPath();
@@ -2714,6 +3590,7 @@
     const shy = sh > 0.05 ? (Math.random() * 2 - 1) * sh : 0;
 
     ctx.save();
+    ctx.scale(view.zoom || 1, view.zoom || 1);
     ctx.translate(-camera.x + shx, -camera.y + shy);
     drawArena(t);
     drawDust(t);
@@ -2734,7 +3611,7 @@
     ctx.restore();
 
     drawScreenFx(t);
-    if (game.state === 'playing' && mouse.inside && !mouse.overUI) drawCrosshair(t);
+    if (game.state === 'playing' && inputMode !== 'touch' && mouse.inside && !mouse.overUI) drawCrosshair(t);
   }
 
   /* ───────────────────────────── HUD sync ───────────────────────────── */
@@ -2799,22 +3676,37 @@
     if (force || hudCache.dashDeg !== deg) {
       hudCache.dashDeg = deg;
       ui.dashRing.style.setProperty('--p', deg);
+      if (ui.touchDashRing) ui.touchDashRing.style.setProperty('--p', deg);
+    }
+    if (ui.btnDashTouch) {
+      toggleClass(ui.btnDashTouch, 'touchDashReady', 'ready', dashReady, force);
     }
     txt(ui.dashStatus, 'dashStatus', dashReady ? 'READY' : player.dashTimer.toFixed(1) + 's', force);
+
+    const buffOn = player.overdrive > 0 && !player.dead;
+    if (force || hudCache.buffOn !== buffOn) {
+      hudCache.buffOn = buffOn;
+      ui.buffChip.hidden = !buffOn;
+    }
+    if (buffOn) txt(ui.buffTimer, 'buffTimer', player.overdrive.toFixed(1) + 's', force);
 
     const boss = game.boss;
     const bossOn = !!(boss && !boss.dead && (game.state === 'playing' || game.state === 'paused' || game.state === 'levelup'));
     if (force || hudCache.bossOn !== bossOn) {
       hudCache.bossOn = bossOn;
       ui.bossBar.hidden = !bossOn;
+      document.body.classList.toggle('boss-active', bossOn);
     }
     if (bossOn) {
       const br = clamp(boss.hp / boss.maxHp, 0, 1);
       transform(ui.bossFill, 'bossFill', `scaleX(${br.toFixed(3)})`, force);
-      txt(ui.bossName, 'bossName', ENEMY_TYPES.boss.name, force);
-      txt(ui.bossTier, 'bossTier', `// THREAT OMEGA // TIER ${roman(boss.tier || 1)}`, force);
+      txt(ui.bossName, 'bossName', boss.bossName || 'GIANT BOSS', force);
+      const tierTitle = (boss.bossTitle || 'THREAT OMEGA').replace(/\s+(OVERSEER|COLOSSUS|HIVE QUEEN|QUEEN)$/, '');
+      txt(ui.bossTier, 'bossTier', `// ${tierTitle} // TIER ${roman(boss.tier || 1)}`, force);
       txt(ui.bossPhase, 'bossPhase', boss.enraged ? 'ENRAGED' : `PHASE ${['I', 'II', 'III'][boss.phase - 1] || 'I'}`, force);
     }
+
+    syncMissionHud();
   }
 
   /* ───────────────────────────── Screens & flow ───────────────────────────── */
@@ -2828,6 +3720,7 @@
     game.state = next;
     document.body.dataset.state = next;
     if ('inert' in ui.hud) ui.hud.inert = next !== 'playing';
+    if (next !== 'playing') resetAllSticks();
   }
 
   function hideBanner() {
@@ -2858,10 +3751,14 @@
   function newRun() {
     game = createEmptyGame();
     player = createPlayer();
+    applyFrameToPlayer(player);
     nextEntityId = 1;
     mouse.down = false;
     hideBanner();
     ui.bossBar.hidden = true;
+    document.body.classList.remove('boss-active');
+    resetAllSticks();
+    initMissions();
     resetCamera();
     syncHud(true);
   }
@@ -2871,12 +3768,14 @@
     Sound.resume();
     const ae = document.activeElement;
     if (ae && ae.blur) ae.blur();
+    if (daily.date !== todayKey()) { daily = loadDailyProgress(); renderDailyUI(); }
     newRun();
     setState('playing');
     showScreen(null);
     mouse.overUI = false;
     mouse.inside = true;
     input.keys.clear();
+    resetAllSticks();
     Sound.play('start');
     beginWave();
     lastFrame = performance.now();
@@ -2885,6 +3784,7 @@
   function openPause() {
     if (game.state !== 'playing') return;
     mouse.down = false;
+    resetAllSticks();
     Sound.play('ui');
     setState('paused');
     showScreen('pause');
@@ -2897,6 +3797,7 @@
     setState('playing');
     showScreen(null);
     mouse.overUI = false;
+    resetAllSticks();
     const ae = document.activeElement;
     if (ae && ae.blur) ae.blur();
     lastFrame = performance.now();
@@ -2905,10 +3806,13 @@
   function goMenu() {
     Sound.resume();
     Sound.play('ui');
+    if (daily.date !== todayKey()) daily = loadDailyProgress();
     newRun();
     setState('menu');
     showScreen('menu');
     ui.menuBest.textContent = padScore(bestScore);
+    renderDailyUI();
+    updateFrameUi();
     menuTime = 0;
     mouse.down = false;
     input.keys.clear();
@@ -3012,6 +3916,90 @@
     if (game.state === 'playing') openPause();
   }
 
+  function updateFrameUi() {
+    const buttons = ui.frameOptions.querySelectorAll('.frame-btn');
+    for (const btn of buttons) {
+      const on = btn.dataset.frame === settings.frame;
+      btn.classList.toggle('selected', on);
+      btn.setAttribute('aria-checked', String(on));
+    }
+  }
+
+  function syncOptionsUi() {
+    ui.optInput.value = settings.input;
+    ui.optDifficulty.value = settings.difficulty;
+    ui.optDifficultyDesc.textContent = (DIFFICULTIES[settings.difficulty] || DIFFICULTIES.pilot).desc;
+    ui.optAssist.value = settings.assist;
+    ui.optStickSize.value = settings.stickSize;
+    ui.optShake.value = settings.shake;
+    ui.optVolume.value = String(settings.volume);
+    ui.optVolumeVal.textContent = settings.volume + '%';
+    ui.optLeftHanded.checked = !!settings.leftHanded;
+    ui.optDamage.checked = !!settings.damageNumbers;
+  }
+
+  function applySettingsVisuals(resizeView = true) {
+    Sound.setVolume(settings.volume / 100);
+    document.body.classList.toggle('left-handed', !!settings.leftHanded);
+    document.documentElement.style.setProperty('--stick-scale', String(STICK_SIZES[settings.stickSize] || 1));
+    if (resizeView) resize();
+  }
+
+  function optionsChanged() {
+    saveSettings();
+    applySettingsVisuals(true);
+    syncOptionsUi();
+    updateFrameUi();
+  }
+
+  function openOptions(from = 'menu') {
+    if (game.state === 'playing') {
+      openPause();
+      optionsReturn = 'pause';
+    } else if (game.state === 'paused') {
+      optionsReturn = 'pause';
+    } else if (game.state === 'menu' || game.state === 'options') {
+      optionsReturn = from === 'pause' ? 'pause' : 'menu';
+    } else if (from === 'pause') {
+      optionsReturn = 'pause';
+    }
+    syncOptionsUi();
+    setState('options');
+    showScreen('options');
+    Sound.play('ui');
+  }
+
+  function closeOptions() {
+    Sound.play('ui');
+    if (optionsReturn === 'pause') {
+      setState('paused');
+      showScreen('pause');
+    } else {
+      setState('menu');
+      showScreen('menu');
+      menuTime = 0;
+      renderDailyUI();
+      updateFrameUi();
+    }
+    const ae = document.activeElement;
+    if (ae && ae.blur) ae.blur();
+  }
+
+  function resetOptions() {
+    settings = { ...DEFAULT_SETTINGS };
+    optionsChanged();
+    Sound.play('ui');
+  }
+
+  function selectFrame(id) {
+    if (!FRAMES[id] || settings.frame === id) return;
+    settings.frame = id;
+    saveSettings();
+    updateFrameUi();
+    Sound.resume();
+    Sound.play('ui');
+  }
+
   /* ───────────────────────────── Input ───────────────────────────── */
 
   const MOVE_CODES = new Set([
@@ -3021,14 +4009,15 @@
   window.addEventListener('keydown', (e) => {
     const code = e.code;
 
-    if (code === 'KeyM' && !e.repeat) {
+    const typing = e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName || '');
+    if (code === 'KeyM' && !e.repeat && !typing) {
       e.preventDefault();
       toggleMute();
       return;
     }
 
     // Track held movement keys regardless of state so resuming never feels sticky.
-    if (MOVE_CODES.has(code)) input.keys.add(code);
+    if (MOVE_CODES.has(code) && game.state !== 'options') input.keys.add(code);
 
     if (game.state === 'playing') {
       if ((code.startsWith('Arrow') || code === 'Space') && MOVE_CODES.has(code)) e.preventDefault();
@@ -3047,6 +4036,14 @@
       if (code === 'KeyP' || code === 'Escape') {
         e.preventDefault();
         resumeGame();
+      }
+      return;
+    }
+
+    if (game.state === 'options') {
+      if (!e.repeat && code === 'Escape') {
+        e.preventDefault();
+        closeOptions();
       }
       return;
     }
@@ -3082,6 +4079,7 @@
   window.addEventListener('blur', () => {
     input.keys.clear();
     mouse.down = false;
+    resetAllSticks();
   });
 
   document.addEventListener('visibilitychange', () => {
@@ -3092,12 +4090,93 @@
     }
   });
 
+  function setupStick(zone, base, knob, which) {
+    let pid = null;
+    const reset = () => {
+      const oldPid = pid;
+      pid = null;
+      touch.pointers[which] = null;
+      if (oldPid !== null) {
+        try { if (zone.hasPointerCapture && zone.hasPointerCapture(oldPid)) zone.releasePointerCapture(oldPid); } catch (err) { /* ignore */ }
+      }
+      knob.style.transform = 'translate3d(0,0,0)';
+      zone.classList.remove('active');
+      if (which === 'move') { touch.moveX = 0; touch.moveY = 0; }
+      else { touch.aimX = 0; touch.aimY = 0; touch.aiming = false; }
+    };
+    const update = (e) => {
+      const rect = base.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      let dx = e.clientX - cx;
+      let dy = e.clientY - cy;
+      const len = Math.hypot(dx, dy);
+      const max = Math.max(20, rect.width * 0.27);
+      const k = len > 0 ? Math.min(1, len / max) : 0;
+      if (k > 0) { dx /= len; dy /= len; } else { dx = 0; dy = 0; }
+      const travel = max * k;
+      knob.style.transform = `translate3d(${(dx * travel).toFixed(1)}px, ${(dy * travel).toFixed(1)}px, 0)`;
+      const dead = 0.16;
+      const value = k <= dead ? 0 : (k - dead) / (1 - dead);
+      const vx = dx * value;
+      const vy = dy * value;
+      if (which === 'move') {
+        touch.moveX = vx;
+        touch.moveY = vy;
+      } else {
+        touch.aimX = vx;
+        touch.aimY = vy;
+        touch.aiming = value > 0.02;
+      }
+    };
+    zone.addEventListener('pointerdown', (e) => {
+      if (game.state !== 'playing' || pid !== null) return;
+      if (e.pointerType === 'mouse' && inputMode !== 'touch') return;
+      pid = e.pointerId;
+      touch.pointers[which] = pid;
+      zone.classList.add('active');
+      try { zone.setPointerCapture(pid); } catch (err) { /* ignore */ }
+      update(e);
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    zone.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== pid) return;
+      update(e);
+      e.preventDefault();
+    });
+    const finish = (e) => {
+      if (pid === null) return;
+      if (e && e.pointerId !== undefined && e.pointerId !== pid) return;
+      reset();
+      if (e) e.preventDefault();
+    };
+    zone.addEventListener('pointerup', finish);
+    zone.addEventListener('pointercancel', finish);
+    zone.addEventListener('lostpointercapture', finish);
+    stickResetters.push(reset);
+  }
+
+  setupStick($('zone-move'), $('stick-move'), $('knob-move'), 'move');
+  setupStick($('zone-aim'), $('stick-aim'), $('knob-aim'), 'aim');
+
+  ui.btnDashTouch.addEventListener('pointerdown', (e) => {
+    if (game.state !== 'playing') return;
+    Sound.resume();
+    triggerDash();
+    ui.btnDashTouch.classList.add('pressed');
+    window.setTimeout(() => ui.btnDashTouch.classList.remove('pressed'), 150);
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
   window.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
     mouse.x = e.clientX;
     mouse.y = e.clientY;
     mouse.inside = true;
     const t = e.target;
-    mouse.overUI = !!(t && t.closest && t.closest('button, .overlay, a'));
+    mouse.overUI = !!(t && t.closest && t.closest('button, .overlay, a, select, input, label'));
   });
 
   document.documentElement.addEventListener('pointerleave', () => {
@@ -3105,6 +4184,7 @@
   });
 
   canvas.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'touch') return;
     mouse.x = e.clientX;
     mouse.y = e.clientY;
     mouse.inside = true;
@@ -3112,7 +4192,7 @@
   });
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.pointerType === 'touch' || e.button !== 0 || inputMode === 'touch') return;
     mouse.x = e.clientX;
     mouse.y = e.clientY;
     mouse.inside = true;
@@ -3124,16 +4204,26 @@
   });
 
   window.addEventListener('pointerup', (e) => {
+    if (e.pointerType === 'touch') return;
     if (e.button === 0) mouse.down = false;
   });
 
-  window.addEventListener('pointercancel', () => {
+  window.addEventListener('pointercancel', (e) => {
+    if (e.pointerType === 'touch') return;
     mouse.down = false;
   });
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  window.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
   window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => {
+    resetAllSticks();
+    window.setTimeout(() => {
+      resize();
+      if (game.state === 'playing') resetCamera();
+    }, 80);
+  });
 
   /* ───────────────────────────── Main loop ───────────────────────────── */
 
@@ -3171,8 +4261,18 @@
   ui.btnQuit.addEventListener('click', goMenu);
   ui.btnMenu.addEventListener('click', goMenu);
   ui.btnPause.addEventListener('click', togglePauseFromButton);
+  ui.btnOptionsMenu.addEventListener('click', () => openOptions('menu'));
+  ui.btnOptionsPause.addEventListener('click', () => openOptions('pause'));
+  ui.btnOptionsHud.addEventListener('click', () => openOptions('auto'));
+  ui.btnOptionsBack.addEventListener('click', closeOptions);
+  ui.btnOptionsReset.addEventListener('click', resetOptions);
+  ui.btnShare.addEventListener('click', shareScore);
   ui.btnMute.addEventListener('click', () => {
     toggleMute();
+  });
+  ui.frameOptions.addEventListener('click', (e) => {
+    const btn = e.target.closest ? e.target.closest('.frame-btn') : null;
+    if (btn) selectFrame(btn.dataset.frame);
   });
   ui.upgradeCards.addEventListener('click', (e) => {
     const card = e.target.closest ? e.target.closest('.upgrade-card') : null;
@@ -3180,14 +4280,35 @@
     chooseUpgrade(Number(card.dataset.index));
   });
 
+  ui.optInput.addEventListener('change', () => { settings.input = ui.optInput.value; optionsChanged(); });
+  ui.optDifficulty.addEventListener('change', () => { settings.difficulty = ui.optDifficulty.value; optionsChanged(); });
+  ui.optAssist.addEventListener('change', () => { settings.assist = ui.optAssist.value; optionsChanged(); });
+  ui.optStickSize.addEventListener('change', () => { settings.stickSize = ui.optStickSize.value; optionsChanged(); });
+  ui.optShake.addEventListener('change', () => { settings.shake = ui.optShake.value; optionsChanged(); });
+  ui.optVolume.addEventListener('input', () => {
+    settings.volume = clamp(Number(ui.optVolume.value) || 0, 0, 100);
+    ui.optVolumeVal.textContent = settings.volume + '%';
+    Sound.setVolume(settings.volume / 100);
+    saveSettings();
+  });
+  ui.optVolume.addEventListener('change', optionsChanged);
+  ui.optLeftHanded.addEventListener('change', () => { settings.leftHanded = ui.optLeftHanded.checked; optionsChanged(); });
+  ui.optDamage.addEventListener('change', () => { settings.damageNumbers = ui.optDamage.checked; optionsChanged(); });
+
   Sound.setMuted(loadMuted());
+  applySettingsVisuals(false);
   updateMuteUi();
   ui.menuBest.textContent = padScore(bestScore);
 
   game = createEmptyGame();
   player = createPlayer();
+  applyFrameToPlayer(player);
   document.body.dataset.state = 'menu';
   if ('inert' in ui.hud) ui.hud.inert = true;
+  initMissions();
+  renderDailyUI();
+  updateFrameUi();
+  syncOptionsUi();
   showScreen('menu');
   resize();
   resetCamera();
@@ -3207,14 +4328,33 @@
         xp: player.xp, xpNeeded: xpNeeded(player.level), pendingLevelUps: game.pendingLevelUps,
         enemies: game.enemies.length, queued: game.spawnQueue.length - game.spawnCursor, markers: game.spawnMarkers.length,
         bullets: game.bullets.length, enemyBullets: game.enemyBullets.length, pickups: game.pickups.length,
-        boss: game.boss ? { hp: game.boss.hp, maxHp: game.boss.maxHp, phase: game.boss.phase, enraged: game.boss.enraged, tier: game.boss.tier } : null,
+        boss: game.boss ? {
+          hp: game.boss.hp, maxHp: game.boss.maxHp, phase: game.boss.phase, enraged: game.boss.enraged, tier: game.boss.tier,
+          type: game.boss.type, kind: game.boss.bossKind, r: game.boss.r, windupKind: game.boss.windupKind,
+        } : null,
         dashTimer: player.dashTimer, elapsed: game.elapsed, upgrades: { ...player.up },
         x: player.x, y: player.y, angle: player.angle, levelChoices: game.levelChoices.map((u) => u.id),
         bestScore, mouseDown: mouse.down, overUI: mouse.overUI,
+        inputMode, zoom: view.zoom, worldW: view.worldW, worldH: view.worldH,
+        settings: { ...settings }, frame: settings.frame, overdrive: player.overdrive || 0,
+        missionRefs: game.missions.map((m) => ({ id: m.id, progress: Math.round(m.progress * 10) / 10, goal: m.goal, done: m.completed })),
+        missionsCompleted: game.missionsCompleted, daily: { ...daily, def: getDailyDef().id },
+        touch: { moveX: touch.moveX, moveY: touch.moveY, aimX: touch.aimX, aimY: touch.aimY, aiming: touch.aiming },
       };
     },
     start: startGame, pause: openPause, resume: resumeGame, choose: chooseUpgrade, menu: goMenu,
+    options: openOptions, closeOptions,
     debug: {
+      trackMission, trackDaily: progressDaily, forceBoss(type, x, y) {
+        if (game.state !== 'playing') return null;
+        const e = spawnEnemy(type || 'boss', x === undefined ? clamp(player.x + 280, 160, WORLD.w - 160) : x, y === undefined ? player.y : y, false, { spawnFx: true });
+        return e ? e.id : null;
+      },
+      setTouch(mx = 0, my = 0, ax = 0, ay = 0, aiming = true) {
+        touch.moveX = mx; touch.moveY = my; touch.aimX = ax; touch.aimY = ay; touch.aiming = aiming;
+      },
+      refreshDaily() { daily = loadDailyProgress(); renderDailyUI(); },
+      resetDaily() { daily.progress = 0; daily.claimed = false; saveDailyProgress(); renderDailyUI(); },
       addXp(amount) { addXp(amount); },
       hurt(amount) {
         if (game.state !== 'playing') return;

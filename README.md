@@ -1,16 +1,21 @@
 # NEON PURGE
 
-A fast top-down **2D arena shooter** that runs entirely in your browser. No build step, no dependencies, no installs — just open the game and start shooting.
+A fast top-down **2D arena shooter** that runs entirely in your browser — desktop and phone. No build step, no dependencies, no installs.
 
-The grid is overrun. Outrun the swarm, shred everything that moves, chain kills for a score multiplier, and stack augments between waves. Every fifth wave wakes an Overseer boss.
+Play online: **https://yahyahackedyouu.github.io/**
+
+The grid is overrun. Outrun the swarm, shred everything that moves, chain kills for a score multiplier, topple giant bosses, complete contracts, and stack augments between waves. Every fifth wave wakes a colossal boss.
 
 ## Play
 
-Play online at **https://yahyahackedyouu.github.io/** — no install needed.
+- **Online:** https://yahyahackedyouu.github.io/
+- **Offline:** open `index.html` in any modern browser and press **START RUN**.
 
-Or open **`index.html`** locally in any modern desktop browser (Chrome, Edge, Firefox, Safari) and press **START RUN**.
+On a phone or tablet, NEON PURGE detects touch input automatically and switches to a twin-stick layout with an optional aim-assist/auto-fire mode.
 
 ## Controls
+
+### Desktop
 
 | Input | Action |
 | --- | --- |
@@ -23,23 +28,53 @@ Or open **`index.html`** locally in any modern desktop browser (Chrome, Edge, Fi
 | `M` | Mute / unmute |
 | `Enter` | Start / retry from menu or game over |
 
+### Touch (phones & tablets)
+
+| Input | Action |
+| --- | --- |
+| Left stick | Move |
+| Right stick | Aim + fire |
+| DASH button | Phase Dash |
+| Pause button (top-right) | Pause, options, restart or quit |
+| Release sticks | Aim assist auto-targets and fires (can be changed in Options) |
+
+Left-handed players can swap the sticks in Options, and stick size can be set to Compact, Standard or Large.
+
 ## What's inside
 
-- **Twin-stick style combat** — WASD movement with mouse aiming and hold-to-fire shooting in a large scrolling arena.
-- **Six hostile types** — Stalkers, Mites, Spitters, Splitters, armored Brutes, and the multi-phase **Overseer** boss every 5th wave.
-- **Endless escalating waves** — more enemies, elites, tougher health pools and faster projectiles, including telegraphed spawn markers.
-- **Roguelite augments** — 10 stackable upgrades chosen from random sets of three on every level-up: fire rate, damage, split shot, piercing, critical hits, movement speed, dash cooldown, magnet, ricochet and max integrity.
-- **Score chasing** — kill-chain multiplier, wave-clear bonuses, boss bounties and a personal best saved locally.
-- **Game feel** — particles, additive glows, screen shake, hit-stop, dash ghosts, floating damage numbers, waves of enemy bullets with clear telegraphs, and a fully synthesized Web Audio soundtrack and SFX (no audio files needed).
-- **Polished UI** — animated main menu, live briefing radar, in-game HUD, wave banners, boss health bar, upgrade cards, pause screen and run summary.
+- **Desktop + mobile detection** — automatic touch layout, twin-stick virtual joysticks, dynamic zoom so phones see enough of the arena, haptic feedback on supported phones, and a manual control-layout override.
+- **Three giant bosses** — the **Overseer** (radial bursts + aimed fans), the **Colossus** (huge armored octagon with multi-ring ground slams), and the **Hive Queen** (rotating spiral bullet streams + swarms). Each has three phases, tier scaling, unique attacks and giant models.
+- **Rotating contracts** — every run issues three missions such as *Exterminator*, *Weak Point*, *Phase Runner*, *Core Harvester*, *Chain Reaction*, *Untouched*, *Giant Breaker* and *Deep Run*. Completing one pays out score, repairs, XP or **Overdrive** and immediately issues a fresh contract.
+- **Daily Directive** — one shared daily objective per calendar day (kills, score, wave or contracts) with progress saved across runs. Claim it for +1,000 score, a full repair and 8 seconds of Overdrive.
+- **Pilot Frames** — choose Vanguard (balanced, +10% XP), Striker (+15% fire rate, +12% speed, −20 integrity) or Juggernaut (+40 integrity, +18% damage, −8% speed).
+- **Three difficulties** — Recruit, Pilot and Nightmare (tougher, faster, denser waves with a ×1.5 score multiplier).
+- **Options panel** — control layout, difficulty, aim assist, stick size, left-handed sticks, screen shake, damage numbers and master volume. Settings save automatically on the device.
+- **12 stackable augments** — fire rate, damage, split shot, piercing, critical hits, movement speed, dash cooldown, magnet, ricochet, max integrity, Adrenaline (low-HP fire rate/speed boost) and Bounty Hunter (score + heal drop chance).
+- **Endless escalating waves** — more enemies, elites, tougher health pools and faster projectiles, with telegraphed spawn markers. Every fifth wave is a giant boss; tiers rotate between the three boss types and keep scaling.
+- **Score chasing & sharing** — kill-chain multiplier, wave-clear bonuses, boss bounties, contract bonuses, Overdrive and a personal best saved locally. The game-over screen can copy a ready-to-send score challenge for your group chat.
+- **Game feel** — particles, additive glows, screen shake, hit-stop, dash ghosts, floating damage numbers, enemy bullet telegraphs and a fully synthesized Web Audio soundtrack and SFX (no audio files needed).
+- **Compact HUD** — scaled-down desktop HUD, dedicated mission tracker, and a responsive layout that separates vitals, wave counter, hostiles remaining, boss bar, contracts and toasts on phones as well as desktops.
 
 ## Files
 
 ```
-index.html   Markup: canvas, HUD, menus, overlays
+index.html   Markup: canvas, HUD, touch controls, menus, overlays
 style.css    Layout, theming, animations and responsive design
-game.js      Game loop, entities, waves, augments, rendering, audio
+game.js      Game loop, entities, waves, bosses, contracts, rendering, audio
 README.md    You are here
 ```
 
 Everything is pure HTML, CSS, Canvas 2D and Web Audio. Fonts fall back gracefully to locally available display and monospace fonts, so the game works offline.
+
+## Updating the live site
+
+The repository is connected to GitHub Pages from the `main` branch. After changing files:
+
+```powershell
+cd C:\Users\aland\Desktop\agario
+git add .
+git commit -m "Describe your change"
+git push
+```
+
+The live URL updates automatically in about 30–60 seconds. Use `Ctrl+F5` if the old assets are cached.
