@@ -14,6 +14,12 @@
   const DASH_SPEED = 1720;
   const DASH_TIME = 0.14;
   const HEAL_AMOUNT = 28;
+  // Difficulty pass: sturdier enemies and a slower level-up curve (also mirrored in coop-sim.js).
+  const ENEMY_HP_SCALE = 1.7;
+  const BOSS_HP_SCALE = 1.45;
+  const COOP_SLOT_COLORS = ['#3df5ff', '#ffc83d', '#c29bff', '#9cff7a'];
+  const COOP_INPUT_INTERVAL = 1 / 30;
+  const COOP_INTERP_DELAY = 80;
   const STORAGE_BEST = 'neonpurge.best.v2';
   const STORAGE_MUTE = 'neonpurge.muted.v1';
   const STORAGE_SETTINGS = 'neonpurge.settings.v1';
@@ -37,7 +43,7 @@
   };
   const padScore = (n) => String(Math.max(0, Math.floor(n))).padStart(7, '0');
   const formatScore = (n) => Math.max(0, Math.floor(n)).toLocaleString('en-US');
-  const xpNeeded = (level) => Math.floor(14 + (level - 1) * 8 + Math.pow(level - 1, 1.45) * 1.4);
+  const xpNeeded = (level) => Math.floor(30 + (level - 1) * 20 + Math.pow(level - 1, 1.55) * 2.8);
   const easeOutBack = (x) => {
     const c1 = 1.70158;
     const c3 = c1 + 1;
@@ -476,6 +482,8 @@
     btnMute: $('btn-mute'), iconSoundOn: $('icon-sound-on'), iconSoundOff: $('icon-sound-off'), btnPause: $('btn-pause'),
     hudScore: $('hud-score'), hudTime: $('hud-time'), hudBest: $('hud-best'),
     bossBar: $('boss-bar'), bossTier: $('boss-tier'), bossName: $('boss-name'), bossPhase: $('boss-phase'), bossFill: $('boss-fill'),
+    coopRoster: $('coop-roster'),
+    pauseTitle: $('pause-title'), pauseSub: $('screen-pause') ? $('screen-pause').querySelector('.overlay-sub') : null,
     dashMeter: $('dash-meter'), dashRing: $('dash-ring'), dashStatus: $('dash-status'),
     btnOptionsHud: $('btn-options-hud'), buffChip: $('buff-chip'), buffTimer: $('buff-timer'),
     missionPanel: $('mission-panel'), missionList: $('mission-list'), missionCount: $('mission-count'),
@@ -497,8 +505,9 @@
     optLeftHanded: $('opt-lefthanded'), optDamage: $('opt-damage'), btnOptionsBack: $('btn-options-back'), btnOptionsReset: $('btn-options-reset'),
     pauseInfoTitle: $('pause-info-title'), pauseControls: $('pause-controls'), controlsHint: $('hud-controls-hint'),
     accountDot: $('account-dot'), accountKicker: $('account-kicker'), accountName: $('account-name'), btnAccount: $('btn-account'),
-    btnModePlanets: $('btn-mode-planets'), btnModeRanked: $('btn-mode-ranked'), btnModeEndless: $('btn-mode-endless'), btnLeaderboardMenu: $('btn-leaderboard-menu'),
-    modePlanetsSub: $('mode-planets-sub'), modeRankedSub: $('mode-ranked-sub'), modeEndlessSub: $('mode-endless-sub'),
+    btnModeCoop: $('btn-mode-coop'), btnModePlanets: $('btn-mode-planets'), btnModeRanked: $('btn-mode-ranked'), btnModeEndless: $('btn-mode-endless'), btnLeaderboardMenu: $('btn-leaderboard-menu'),
+    modeCoopSub: $('mode-coop-sub'), modePlanetsSub: $('mode-planets-sub'), modeRankedSub: $('mode-ranked-sub'), modeEndlessSub: $('mode-endless-sub'),
+    screenCoop: $('screen-coop'),
     campaignPanel: $('campaign-panel'), campaignPanelPlanet: $('campaign-panel-planet'), campaignPanelLevel: $('campaign-panel-level'),
     campaignPanelWave: $('campaign-panel-wave'), campaignPanelEarned: $('campaign-panel-earned'), campaignPanelBank: $('campaign-panel-bank'), campaignPanelFill: $('campaign-panel-fill'),
     screenAccount: $('screen-account'), accountTitle: $('account-title'), accountSub: $('account-sub'), accountForms: $('account-forms'), accountSigned: $('account-signed'),
@@ -526,6 +535,7 @@
     ranked: ui.screenRanked,
     leaderboard: ui.screenLeaderboard,
     result: ui.screenResult,
+    coop: ui.screenCoop,
   };
 
   const DEFAULT_HUD_HINT = ui.controlsHint ? ui.controlsHint.innerHTML : '';
@@ -925,6 +935,8 @@
   let mobileNoteTimer = 0;
   let lastFrame = performance.now();
   const hudCache = {};
+  let coop = createCoopState();
+  let coopNetBound = false;
 
   const dust = [];
   for (let i = 0; i < 120; i++) {
@@ -1067,7 +1079,7 @@
     let lookY = Math.sin(p.angle) * 34;
     // During a boss fight, keep both the pilot and the giant boss in frame.
     // The shift is capped by screen size so the pilot never slides under the HUD.
-    if (game && game.boss && !game.boss.dead && game.state === 'playing') {
+    if (game && game.boss && !game.boss.dead && (game.state === 'playing' || (game.mode === 'coop' && game.state === 'paused'))) {
       const dx = game.boss.x - p.x;
       const dy = game.boss.y - p.y;
       const d = Math.hypot(dx, dy) || 1;
@@ -1730,7 +1742,7 @@
       // Planet enemies scale mainly by health, level and planet. Their attack patterns stay the same.
       tier = boss ? 1 : 0;
       r = boss ? base.radius * (1 + (game.planet - 1) * 0.045) : base.radius * (elite ? 1.22 : 1);
-      maxHp = base.hp * campaignHpMultiplier(boss) * (elite ? 2.1 : 1);
+      maxHp = base.hp * campaignHpMultiplier(boss) * (elite ? 2.1 : 1) * (boss ? BOSS_HP_SCALE : ENEMY_HP_SCALE);
       speedMul = boss ? 1 : 1 + Math.min(0.12, (game.level - 1) * 0.015);
       dmgMul = campaignHitDmgMultiplier();
       xpMul = 1 + (game.planet - 1) * 0.15 + (game.level - 1) * 0.08;
@@ -1743,7 +1755,7 @@
         : 1 + (wave - 1) * 0.16 + Math.pow(wave / 8, 2.1) * 0.2;
       dmgMul = Math.min(2.0, 1 + (wave - 1) * 0.028) * diff.enemyDmg;
       r = boss ? base.radius * (1 + (tier - 1) * 0.07) : base.radius * (elite ? 1.22 : 1);
-      maxHp = base.hp * hpMul * (elite ? 2.1 : 1) * diff.enemyHp;
+      maxHp = base.hp * hpMul * (elite ? 2.1 : 1) * diff.enemyHp * (boss ? BOSS_HP_SCALE : ENEMY_HP_SCALE);
       speedMul = diff.enemySpeed * (boss ? 1 + (tier - 1) * 0.06 : 1 + Math.min(0.26, (wave - 1) * 0.012));
       xpMul = (boss ? 1 + (tier - 1) * 0.5 : 1);
       scoreMul = (boss ? tier : 1);
@@ -2632,6 +2644,10 @@
 
   function triggerDash() {
     if (game.state !== 'playing' || player.dashTimer > 0 || player.dashTime > 0 || player.dead) return;
+    if (game.mode === 'coop') {
+      if (!coop.levelUpOpen) coop.dashQueued = true;
+      return;
+    }
     let dx = player.moveX;
     let dy = player.moveY;
     if (!dx && !dy) {
@@ -3311,6 +3327,11 @@
   function updateGame(dt) {
     if (game.state !== 'playing') return;
 
+    if (game.mode === 'coop') {
+      updateCoop(dt, false);
+      return;
+    }
+
     if (game.mode === 'ranked') {
       updateDuel(dt);
       return;
@@ -3738,16 +3759,24 @@
     ctx.closePath();
   }
 
+  function shipHullColors(col) {
+    if (col === '#ffc83d') return ['#3b2c0b', '#6e5314', '#1d1808'];
+    if (col === '#c29bff') return ['#271a3e', '#463277', '#150f24'];
+    if (col === '#9cff7a') return ['#183114', '#315c25', '#0d1b0b'];
+    return ['#0b2746', '#0f4468', '#0b1c38'];
+  }
+
   function drawPlayer(t) {
     if (player.dead) return;
     const blink = player.invuln > 0 && player.dashTime <= 0;
     const alpha = blink ? (Math.sin(t * 46) > 0 ? 0.35 : 1) : 1;
     const dashGlow = player.dashTime > 0 ? 1 : 0;
+    const shipCol = game.mode === 'coop' ? (COOP_SLOT_COLORS[(coop.selfSlot || 0) % COOP_SLOT_COLORS.length] || '#3df5ff') : '#3df5ff';
     ctx.save();
     ctx.translate(player.x, player.y);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    drawGlow(0, 0, 78 + dashGlow * 32, player.overdrive > 0 ? '#ffd166' : '#3df5ff', 0.22 + dashGlow * 0.25 + (player.overdrive > 0 ? 0.14 : 0));
+    drawGlow(0, 0, 78 + dashGlow * 32, player.overdrive > 0 ? '#ffd166' : shipCol, 0.22 + dashGlow * 0.25 + (player.overdrive > 0 ? 0.14 : 0));
     ctx.restore();
     if (player.overdrive > 0) {
       ctx.save();
@@ -3781,9 +3810,9 @@
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const fg = ctx.createLinearGradient(-11, 0, -11 - flameLen, 0);
-    fg.addColorStop(0, 'rgba(190,252,255,.95)');
-    fg.addColorStop(0.4, 'rgba(61,245,255,.7)');
-    fg.addColorStop(1, 'rgba(93,140,255,0)');
+    fg.addColorStop(0, 'rgba(255,255,255,.95)');
+    fg.addColorStop(0.4, hexA(shipCol, 0.72));
+    fg.addColorStop(1, hexA(shipCol, 0));
     ctx.fillStyle = fg;
     ctx.beginPath();
     ctx.moveTo(-11, -5.5);
@@ -3805,14 +3834,15 @@
     ctx.lineTo(3, 9);
     ctx.closePath();
     const hull = ctx.createLinearGradient(-12, -14, 22, 10);
-    hull.addColorStop(0, '#0b2746');
-    hull.addColorStop(0.55, '#0f4468');
-    hull.addColorStop(1, '#0b1c38');
+    const hullCols = shipHullColors(shipCol);
+    hull.addColorStop(0, hullCols[0]);
+    hull.addColorStop(0.55, hullCols[1]);
+    hull.addColorStop(1, hullCols[2]);
     ctx.fillStyle = hull;
     ctx.fill();
     ctx.lineJoin = 'round';
     ctx.lineWidth = 2.4;
-    ctx.strokeStyle = '#7ff9ff';
+    ctx.strokeStyle = shipCol === '#3df5ff' ? '#7ff9ff' : shipCol;
     ctx.stroke();
 
     // wing accents
@@ -3835,7 +3865,7 @@
     ctx.fill();
     ctx.beginPath();
     ctx.arc(5.5, 0, 1.6, 0, TAU);
-    ctx.fillStyle = '#20b7ff';
+    ctx.fillStyle = shipCol === '#3df5ff' ? '#20b7ff' : shipCol;
     ctx.fill();
     ctx.restore();
   }
@@ -4042,17 +4072,38 @@
 
     ctx.restore();
 
-    if (!e.boss && e.hp < e.maxHp && e.spawnAge > 0.35) {
-      const w = Math.max(24, e.r * 2.1);
+    if (!e.boss && e.spawnAge > 0.35) {
+      // Bigger, bolder health bars so tougher enemies are easy to read at a glance.
+      ctx.save();
+      const w = Math.max(38, e.r * 2.6);
       const x = e.x - w / 2;
-      const y = e.y - e.r - (e.elite ? 20 : 14);
+      const y = e.y - e.r - (e.elite ? 25 : 18);
       const ratio = clamp(e.hp / e.maxHp, 0, 1);
-      ctx.fillStyle = 'rgba(4,8,18,.72)';
-      ctx.fillRect(x - 1, y - 1, w + 2, 5);
-      ctx.fillStyle = 'rgba(255,255,255,.16)';
-      ctx.fillRect(x, y, w, 3);
+      const barH = 5;
+      ctx.fillStyle = 'rgba(4,8,18,.84)';
+      ctx.fillRect(x - 1.5, y - 1.5, w + 3, barH + 3);
+      ctx.strokeStyle = hexA(e.elite ? '#ffd166' : e.color, 0.5);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x - 1.5, y - 1.5, w + 3, barH + 3);
+      ctx.fillStyle = 'rgba(255,255,255,.12)';
+      ctx.fillRect(x, y, w, barH);
       ctx.fillStyle = e.elite ? '#ffd166' : e.color;
-      ctx.fillRect(x, y, w * ratio, 3);
+      ctx.fillRect(x, y, w * ratio, barH);
+      ctx.fillStyle = 'rgba(255,255,255,.28)';
+      ctx.fillRect(x, y, w * ratio, 1.5);
+      if (e.elite || e.type === 'brute' || e.hp < e.maxHp) {
+        const shownMax = Math.ceil(e.maxHp);
+        const label = `${Math.min(Math.ceil(e.hp), shownMax)} / ${shownMax}`;
+        ctx.font = '700 10px "JetBrains Mono", "Cascadia Mono", Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(3,6,14,.88)';
+        ctx.strokeText(label, e.x, y - 3);
+        ctx.fillStyle = e.elite ? '#ffe3a0' : '#edf6ff';
+        ctx.fillText(label, e.x, y - 3);
+      }
+      ctx.restore();
     }
   }
 
@@ -4655,7 +4706,8 @@
     ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     drawBackground(t);
 
-    const sh = game.state === 'playing' || game.state === 'gameover' ? game.shake : 0;
+    const coopPaused = game.mode === 'coop' && game.state === 'paused';
+    const sh = game.state === 'playing' || game.state === 'gameover' || coopPaused ? game.shake : 0;
     const shx = sh > 0.05 ? (Math.random() * 2 - 1) * sh : 0;
     const shy = sh > 0.05 ? (Math.random() * 2 - 1) * sh : 0;
 
@@ -4664,7 +4716,7 @@
     ctx.translate(-camera.x + shx, -camera.y + shy);
     drawArena(t);
     drawDust(t);
-    if (game.state === 'menu') {
+    if (game.state === 'menu' || game.state === 'squad') {
       drawMenuAmbient(t);
     } else if (game.mode === 'ranked') {
       drawDuelArena(t);
@@ -4682,6 +4734,7 @@
       drawShockwaves();
       drawGhosts();
       drawEnemies(t);
+      if (game.mode === 'coop') drawCoopTeammates(t);
       drawPlayer(t);
       drawBullets();
       drawEnemyBullets();
@@ -4693,6 +4746,896 @@
     drawScreenFx(t);
     const mouseVisible = mouse.down || (mouse.recentAt > 0 && performance.now() - mouse.recentAt < 2200);
     if (game.state === 'playing' && game.mode !== 'ranked' && mouse.inside && !mouse.overUI && (inputMode !== 'touch' || mouseVisible)) drawCrosshair(t);
+  }
+
+  /* ───────────────────────────── Co-op adventure client ───────────────────────────── */
+
+  function createCoopState() {
+    return {
+      active: false, room: null, selfId: null, selfSlot: 0,
+      snaps: [], currSnap: null, displayPlayers: [], camAnchor: null,
+      inputAcc: 0, dashQueued: false, lastAim: -Math.PI / 2, controls: null,
+      levelUpOpen: false, levelUpChoices: [], levelUpBusy: false, pendingLevelUp: null,
+      lastSelfBulletId: 0, pendingShots: 0, ghostAcc: 0,
+      enemyHp: new Map(), hitFlashes: {}, resultShown: false, latest: null,
+    };
+  }
+
+  function initCoopNet() {
+    const Net = window.NeonNet;
+    if (!Net || coopNetBound) return;
+    coopNetBound = true;
+    Net.onRoom((room) => onCoopRoomUpdate(room));
+    Net.onSnapshot((snap) => onCoopSnapshot(snap));
+    Net.onGameEvent((msg) => onCoopGameEvent(msg));
+    Net.onDisconnect(() => onCoopDisconnect());
+  }
+
+  window.__neonCoopBridge = {
+    openHub: openSquadHub,
+    closeHub: closeSquadHub,
+    toast: (kicker, title, detail, accent, duration) => showToast(kicker, title, detail, accent, duration),
+    frame: () => settings.frame,
+  };
+
+  function openSquadHub() {
+    Sound.resume();
+    coop = createCoopState();
+    newRun('endless');
+    setBodyMode('menu');
+    setState('squad');
+    showScreen('coop');
+    if (ui.screenCoop) ui.screenCoop.scrollTop = 0;
+    if (ui.coopRoster) ui.coopRoster.hidden = true;
+    const ae = document.activeElement;
+    if (ae && ae.blur) ae.blur();
+    if (window.NeonNet && window.NeonNet.openHub) window.NeonNet.openHub();
+    lastFrame = performance.now();
+  }
+
+  function closeSquadHub() {
+    if (game.state !== 'squad') return;
+    Sound.play('ui');
+    goMenu();
+  }
+
+  function enterCoopAdventure(room) {
+    const Net = window.NeonNet;
+    const self = Net && Net.getSelf ? Net.getSelf() : null;
+    const selfId = self ? self.id : (Net && Net.getState ? (Net.getState().self && Net.getState().self.id) : null);
+    if (!selfId) return;
+    Sound.init();
+    Sound.resume();
+    hideCoopLevelUpUi();
+    coop = createCoopState();
+    coop.active = true;
+    coop.room = room;
+    coop.selfId = selfId;
+    newRun('coop');
+    game.mode = 'coop';
+    setBodyMode('coop');
+    setState('playing');
+    showScreen(null);
+    mouse.down = false;
+    mouse.overUI = false;
+    mouse.inside = true;
+    input.keys.clear();
+    resetAllSticks();
+    focusGameInput();
+    Sound.play('start');
+    lastFrame = performance.now();
+  }
+
+  function leaveCoopToHub(noticeMessage) {
+    hideCoopLevelUpUi();
+    const Net = window.NeonNet;
+    if (Net && Net.leaveRoom) {
+      const p = Net.leaveRoom();
+      if (p && p.catch) p.catch(() => {});
+    }
+    openSquadHub();
+    if (noticeMessage) showToast('SQUAD LINK', 'Squad disconnected', noticeMessage, '#ff4d6d', 3600);
+  }
+
+  function onCoopRoomUpdate(room) {
+    const Net = window.NeonNet;
+    const self = Net && Net.getSelf ? Net.getSelf() : null;
+    if (!self) return;
+    if (room && room.state === 'playing' && Array.isArray(room.members) && room.members.some((m) => m.id === self.id)) {
+      if (coop.active && game.mode === 'coop' && ['playing', 'paused', 'options', 'result'].includes(game.state)) {
+        coop.room = room;
+      } else {
+        enterCoopAdventure(room);
+      }
+      return;
+    }
+    if (coop.active && game.mode === 'coop') {
+      if (!room) {
+        if (game.state === 'playing' || game.state === 'paused' || game.state === 'options') {
+          hideCoopLevelUpUi();
+          if (ui.coopRoster) ui.coopRoster.hidden = true;
+          openSquadHub();
+          showToast('SQUAD LINK', 'Squad link closed', 'You are no longer in that squad.', '#ff4d6d', 3400);
+        }
+      } else {
+        coop.room = room;
+      }
+    }
+  }
+
+  function onCoopDisconnect() {
+    if (game.mode !== 'coop') return;
+    if (game.state === 'playing' || game.state === 'paused' || game.state === 'options') {
+      hideCoopLevelUpUi();
+      if (ui.coopRoster) ui.coopRoster.hidden = true;
+      openSquadHub();
+      showToast('CONNECTION LOST', 'Squad link dropped', 'Reconnect in the Squad Hub, then jump back into Quick Play or a party.', '#ff4d6d', 4200);
+    }
+  }
+
+  function findCoopEntity(list, id) {
+    if (!list) return null;
+    for (let i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+
+  function lerpAngle(a, b, t) {
+    let d = b - a;
+    while (d > Math.PI) d -= TAU;
+    while (d < -Math.PI) d += TAU;
+    return a + d * t;
+  }
+
+  function onCoopSnapshot(snap) {
+    if (!coop.active || game.mode !== 'coop' || !snap) return;
+    if (coop.room && coop.room.code && snap.r && snap.r !== coop.room.code) return;
+    const prev = coop.currSnap;
+    if (prev && snap.tick <= prev.tick) return;
+    const now = performance.now();
+    const first = !prev;
+    coop.currSnap = snap;
+    coop.latest = snap;
+    coop.snaps.push({ snap, at: now });
+    while (coop.snaps.length > 14) coop.snaps.shift();
+    while (coop.snaps.length > 2 && coop.snaps[0].at < now - 650) coop.snaps.shift();
+
+    // Hit flashes when an enemy or boss loses health between snapshots.
+    const prevHp = coop.enemyHp;
+    const nextHp = new Map();
+    let anyHit = false;
+    const considerHit = (id, hp) => {
+      nextHp.set(id, hp);
+      const before = prevHp.get(id);
+      if (before !== undefined && hp < before - 0.05) {
+        coop.hitFlashes[id] = now + 95;
+        anyHit = true;
+      }
+    };
+    for (const e of snap.enemies || []) considerHit(e.id, e.hp);
+    if (snap.boss) considerHit(snap.boss.id, snap.boss.hp);
+    coop.enemyHp = nextHp;
+    for (const k in coop.hitFlashes) {
+      if (coop.hitFlashes[k] < now - 1000) delete coop.hitFlashes[k];
+    }
+    if (!first && anyHit) Sound.play('hit');
+
+    // Detect fresh self shots (one shoot SFX / muzzle flash per snapshot with a new bullet).
+    let maxSelfBullet = coop.lastSelfBulletId;
+    let newSelfShot = false;
+    for (const b of snap.bullets || []) {
+      if (b.o === coop.selfId && b.id > coop.lastSelfBulletId) {
+        if (b.id > maxSelfBullet) maxSelfBullet = b.id;
+        newSelfShot = true;
+      }
+    }
+    if (first) {
+      coop.lastSelfBulletId = maxSelfBullet;
+      if (!(snap.events || []).some((e) => e.k === 'wave')) {
+        showBanner({
+          kicker: '// SQUAD LINK ESTABLISHED',
+          title: 'CO-OP ADVENTURE',
+          sub: `WAVE ${pad(Math.max(1, snap.wave))} · ${snap.players.length} PILOT${snap.players.length === 1 ? '' : 'S'} · HOLD THE LINE TOGETHER`,
+          accent: '#8cff6b', duration: 2200,
+        });
+      }
+    } else {
+      if (newSelfShot) {
+        coop.lastSelfBulletId = maxSelfBullet;
+        coop.pendingShots = Math.min(3, coop.pendingShots + 1);
+      }
+    }
+
+    const evs = snap.events || [];
+    for (const ev of evs) processCoopEvent(ev);
+  }
+
+  function coopPlayerName(id) {
+    const p = coop.latest && coop.latest.players ? coop.latest.players.find((q) => q.id === id) : null;
+    return p ? p.name : 'PILOT';
+  }
+
+  function processCoopEvent(ev) {
+    if (!ev || typeof ev !== 'object') return;
+    switch (ev.k) {
+      case 'dash': {
+        addShockwave(ev.x, ev.y, 52, 0.3, COOP_SLOT_COLORS[0], 2.5);
+        emit(ev.x, ev.y, 14, '#3df5ff', { speed: [80, 340], life: [0.18, 0.4], size: [1.2, 2.6], drag: 3.2, dotChance: 0.22 });
+        if (ev.id === coop.selfId) Sound.play('dash');
+        break;
+      }
+      case 'spawn': {
+        const boss = !!ev.boss;
+        emit(ev.x, ev.y, boss ? 34 : 9, ev.c || '#ff4d6d', {
+          speed: [40, boss ? 480 : 220], life: [0.2, 0.55], size: [1.1, 2.6], dotChance: 0.25,
+        });
+        addShockwave(ev.x, ev.y, boss ? Math.max(190, ev.r * 2.6) : Math.max(20, ev.r * 4.2), 0.45, ev.c || '#ff4d6d', boss ? 4 : 2.4);
+        if (boss) addShake(8);
+        break;
+      }
+      case 'bossShoot':
+        addShake(ev.kind === 'slam' ? 5.5 : 3.2);
+        Sound.play('bossShoot');
+        break;
+      case 'bossPhase': {
+        addShockwave(ev.x, ev.y, Math.max(220, ev.r * 4.2), 0.55, '#ffd166', 5);
+        addShake(10);
+        Sound.play('bossPhase');
+        game.floaters = game.floaters.filter((f) => f.text !== 'PHASE II' && f.text !== 'ENRAGED');
+        addFloater(ev.x, ev.y - ev.r - 34, ev.phase === 2 ? 'PHASE II' : 'ENRAGED', '#ffd166', 22, { life: 1.05, vy: -34 });
+        emit(ev.x, ev.y, 32, '#ffd166', { speed: [120, 560], life: [0.3, 0.75], size: [1.4, 3.2], dotChance: 0.25 });
+        break;
+      }
+      case 'kill': {
+        const big = ev.r >= 30 || ev.boss;
+        explodeVisual(ev.x, ev.y, ev.c || '#ff4d6d', ev.r || 16, ev.boss ? 96 : big ? 28 : 15, ev.boss ? 16 : big ? 6.5 : 3.2);
+        if (ev.boss) {
+          addShockwave(ev.x, ev.y, Math.max(520, (ev.r || 86) * 5.2), 0.95, '#ffffff', 7);
+          addShockwave(ev.x, ev.y, Math.max(360, (ev.r || 86) * 3.6), 0.72, '#ffd166', 5);
+          game.shake = Math.min(22, Math.max(game.shake, 20));
+          Sound.play('bossDie');
+          showBanner({
+            kicker: '// GIANT NEUTRALIZED', title: 'BOSS DOWN',
+            sub: `+${ev.s || 0} TEAM SCORE · CLEAN UP THE REMNANTS, SQUAD`,
+            accent: '#ffd166', variant: 'clear', duration: 1900,
+          });
+        } else if (big) {
+          Sound.play('bigKill');
+          addFloater(ev.x, ev.y - (ev.r || 20) - 12, `+${ev.s || 0}`, '#ffd166', 16, { life: 0.9, vy: -44 });
+        } else {
+          Sound.play('kill');
+        }
+        break;
+      }
+      case 'hurt': {
+        emit(ev.x, ev.y, ev.id === coop.selfId ? 14 : 6, '#ff4d6d', {
+          speed: [70, 320], life: [0.2, 0.48], size: [1.2, 2.8], dotChance: 0.25,
+        });
+        if (ev.id === coop.selfId) {
+          game.damageFlash = 1;
+          addShake(8 + Math.min(6, (ev.amt || 0) * 0.2));
+          Sound.play('hurt');
+          addFloater(ev.x, ev.y - 28, `-${ev.amt || 1}`, '#ff6b84', 16, { life: 0.8, vy: -56, vx: rand(-6, 6) });
+        }
+        break;
+      }
+      case 'heal': {
+        if (ev.id === coop.selfId) {
+          game.healFlash = 0.85;
+          Sound.play('heal');
+          addFloater(player.x, player.y - 26, `+${ev.amount || 0} HP`, '#8cff6b', 16, { life: 0.85, vy: -58 });
+          emit(player.x, player.y, 14, '#8cff6b', { speed: [60, 260], life: [0.25, 0.5], size: [1.2, 2.4], dotChance: 0.4 });
+        }
+        break;
+      }
+      case 'down': {
+        addShockwave(ev.x, ev.y, 130, 0.6, '#ff4d6d', 4);
+        explodeVisual(ev.x, ev.y, '#ff4d6d', 20, 30, 8);
+        if (ev.id === coop.selfId) {
+          Sound.play('gameover');
+          addFloater(ev.x, ev.y - 34, 'SYSTEM DOWN · REBOOTING', '#ff9aac', 17, { life: 1.4, vy: -36 });
+        } else {
+          Sound.play('bigKill');
+          addFloater(ev.x, ev.y - 34, `${coopPlayerName(ev.id)} DOWN`, '#ff9aac', 16, { life: 1.2, vy: -38 });
+        }
+        break;
+      }
+      case 'revive': {
+        addShockwave(ev.x, ev.y, 110, 0.5, '#3df5ff', 3.5);
+        emit(ev.x, ev.y, 18, '#3df5ff', { speed: [70, 300], life: [0.25, 0.55], size: [1.2, 2.6], dotChance: 0.3 });
+        Sound.play('heal');
+        if (ev.id === coop.selfId) addFloater(ev.x, ev.y - 32, 'REBOOTED', '#8cff6b', 18, { life: 1.05, vy: -44 });
+        else addFloater(ev.x, ev.y - 32, `${coopPlayerName(ev.id)} REBOOTED`, '#8cff8b', 13, { life: 0.95, vy: -40 });
+        break;
+      }
+      case 'wave': {
+        const bossDef = ev.boss ? (ENEMY_TYPES[ev.bossType] || ENEMY_TYPES.boss) : null;
+        if (bossDef) {
+          showBanner({
+            kicker: `// WARNING · ${bossDef.bossTitle || 'MASSIVE SIGNATURE'}`,
+            title: `${bossDef.name.replace(/^THE /, '')} INBOUND`,
+            sub: `CO-OP WAVE ${pad(ev.n)} · GIANT BOSS · FIGHT AS A SQUAD`,
+            accent: bossDef.color, variant: 'danger', duration: 2600,
+          });
+          Sound.play('boss');
+        } else {
+          showBanner({
+            kicker: '// SQUAD LINK · HOSTILE SIGNAL',
+            title: `WAVE ${pad(ev.n)}`,
+            sub: ev.n === 1 ? 'STAY TOGETHER · SHARED XP · DOWNED PILOTS REBOOT IN 6s' : pick(WAVE_FLAVOR),
+            accent: '#3df5ff', duration: 2200,
+          });
+          Sound.play('wave');
+        }
+        break;
+      }
+      case 'clear': {
+        showBanner({
+          kicker: '// SQUAD CLEARED THE ZONE',
+          title: `WAVE ${pad(ev.n)} CLEAR`,
+          sub: `+${ev.bonus} TEAM SCORE · DOWNED PILOTS REBOOTED`,
+          accent: '#8cff6b', variant: 'clear', duration: 1800,
+        });
+        Sound.play('waveClear');
+        break;
+      }
+      case 'join': {
+        if (ev.id !== coop.selfId) {
+          showToast('SQUAD LINK', `${ev.name} joined the adventure`, ev.level > 1 ? `Catch-up link applied · Level ${ev.level}` : 'Reinforcements inbound.', '#8cff6b', 2800);
+        }
+        break;
+      }
+      case 'leave': {
+        showToast('SQUAD UPDATE', `${ev.name} left the adventure`, 'The squad fights on.', '#9db6e2', 2600);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  function buildCoopBossView(latest, A, B, alpha, now) {
+    const b = latest.boss;
+    if (!b) return null;
+    const def = ENEMY_TYPES[b.type] || ENEMY_TYPES.boss;
+    const pa = (A.boss && A.boss.id === b.id) ? A.boss : b;
+    const pb = (B.boss && B.boss.id === b.id) ? B.boss : b;
+    return {
+      id: b.id, type: b.type, boss: true, elite: false,
+      x: lerp(pa.x, pb.x, alpha), y: lerp(pa.y, pb.y, alpha),
+      angle: lerpAngle(pa.angle || 0, pb.angle || 0, alpha),
+      r: b.r, hp: b.hp, maxHp: b.maxHp, color: def.color, age: b.age || 0, spawnAge: 1.4,
+      hitFlash: (coop.hitFlashes[b.id] || 0) > now ? 0.09 : 0,
+      windup: b.windup || 0, windupKind: b.windupKind || null, windupMax: b.windupMax || 0.6,
+      phase: b.phase || 1, enraged: !!b.enraged, tier: b.tier || 1,
+      bossKind: def.bossKind || 'overseer', bossName: def.name, bossTitle: def.bossTitle || 'THREAT OMEGA',
+      attackKinds: def.attackKinds || ['radial', 'fan'], wobble: 0, windupMaxBase: 0.6,
+    };
+  }
+
+  function updateCoopVisuals(now, neutral) {
+    if (!coop.snaps.length) return;
+    const buf = coop.snaps;
+    const latestEntry = buf[buf.length - 1];
+    const latest = latestEntry.snap;
+    const renderTime = now - COOP_INTERP_DELAY;
+
+    let ia = 0;
+    let ib = 0;
+    let alpha = 1;
+    let baseIdx = 0;
+    if (buf.length === 1) {
+      ia = ib = baseIdx = 0;
+      alpha = 1;
+    } else if (renderTime <= buf[0].at) {
+      ia = 0; ib = 1; baseIdx = 0; alpha = 0;
+    } else if (renderTime >= latestEntry.at) {
+      ia = buf.length - 2; ib = buf.length - 1; baseIdx = ib; alpha = 1;
+    } else {
+      for (let i = 0; i < buf.length - 1; i++) {
+        if (renderTime >= buf[i].at && renderTime <= buf[i + 1].at) {
+          ia = i; ib = i + 1; baseIdx = i;
+          alpha = clamp((renderTime - buf[i].at) / Math.max(1, buf[i + 1].at - buf[i].at), 0, 1);
+          break;
+        }
+      }
+    }
+    const A = buf[ia].snap;
+    const B = buf[ib].snap;
+    const extrapSec = clamp((renderTime - buf[baseIdx].at) / 1000, 0, 0.12);
+    const baseSnap = buf[baseIdx].snap;
+
+    // Self pilot
+    const selfNow = findCoopEntity(latest.players, coop.selfId);
+    if (selfNow) {
+      coop.selfSlot = selfNow.slot || 0;
+      const pa = findCoopEntity(A.players, coop.selfId) || findCoopEntity(B.players, coop.selfId) || selfNow;
+      const pb = findCoopEntity(B.players, coop.selfId) || findCoopEntity(A.players, coop.selfId) || selfNow;
+      player.x = lerp(pa.x, pb.x, alpha);
+      player.y = lerp(pa.y, pb.y, alpha);
+      const snapAngle = lerpAngle(pa.angle, pb.angle, alpha);
+      player.angle = selfNow.dead ? snapAngle : coop.lastAim;
+      player.vx = selfNow.vx;
+      player.vy = selfNow.vy;
+      player.hp = selfNow.hp;
+      player.maxHp = selfNow.maxHp;
+      player.level = selfNow.level;
+      player.xp = selfNow.xp;
+      player.xpNeed = selfNow.xpNeed;
+      player.dead = selfNow.dead;
+      player.downTimer = selfNow.downTimer;
+      player.dashTimer = selfNow.dashTimer;
+      player.dashCd = selfNow.dashCd;
+      player.dashTime = selfNow.dashTime;
+      player.invuln = selfNow.invuln;
+      player.kills = selfNow.kills || 0;
+      player.overdrive = 0;
+      player.recoil = Math.max(0, (player.recoil || 0) - 20 * 0.016);
+    }
+
+    // Squad display list
+    const players = [];
+    for (const p of latest.players) {
+      const pa = findCoopEntity(A.players, p.id) || findCoopEntity(B.players, p.id) || p;
+      const pb = findCoopEntity(B.players, p.id) || findCoopEntity(A.players, p.id) || p;
+      players.push({
+        id: p.id, name: p.name, slot: p.slot, frame: p.frame,
+        x: lerp(pa.x, pb.x, alpha), y: lerp(pa.y, pb.y, alpha),
+        angle: p.dead ? pb.angle : lerpAngle(pa.angle, pb.angle, alpha),
+        vx: p.vx, vy: p.vy, hp: p.hp, maxHp: p.maxHp, level: p.level, xp: p.xp, xpNeed: p.xpNeed,
+        dead: p.dead, downTimer: p.downTimer, dashTimer: p.dashTimer, dashCd: p.dashCd, dashTime: p.dashTime,
+        invuln: p.invuln, kills: p.kills || 0,
+      });
+    }
+    players.sort((a, b) => a.slot - b.slot);
+    coop.displayPlayers = players;
+    game.coopPlayers = players;
+    const anyAlive = players.find((p) => !p.dead);
+    coop.camAnchor = anyAlive ? { x: anyAlive.x, y: anyAlive.y, angle: anyAlive.angle } : null;
+
+    // Enemies (interpolated)
+    const enemies = [];
+    for (const e of latest.enemies || []) {
+      const pa = findCoopEntity(A.enemies, e.id) || findCoopEntity(B.enemies, e.id) || e;
+      const pb = findCoopEntity(B.enemies, e.id) || findCoopEntity(A.enemies, e.id) || e;
+      const def = ENEMY_TYPES[e.type] || ENEMY_TYPES.grunt;
+      enemies.push({
+        id: e.id, type: e.type, boss: false, elite: !!e.elite,
+        x: lerp(pa.x, pb.x, alpha), y: lerp(pa.y, pb.y, alpha),
+        angle: lerpAngle(pa.angle, pb.angle, alpha),
+        r: e.r, hp: e.hp, maxHp: e.maxHp, color: def.color, age: e.age || 0, spawnAge: 1.3,
+        hitFlash: (coop.hitFlashes[e.id] || 0) > now ? 0.09 : 0,
+        windup: e.windup || 0, windupMax: e.windupMax || 0.44,
+        wobble: (e.id % 17) * 0.7, strafeDir: 1, dead: false,
+      });
+    }
+    const bossView = buildCoopBossView(latest, A, B, alpha, now);
+    if (bossView) enemies.push(bossView);
+    game.enemies = enemies;
+    game.boss = bossView;
+
+    // Spawn markers + heal pickups from the freshest snapshot
+    game.spawnMarkers = (latest.markers || []).map((m) => ({
+      x: m.x, y: m.y, type: m.type, elite: !!m.elite, timer: m.timer, duration: m.duration,
+    }));
+    game.pickups = (latest.pickups || []).map((p) => ({
+      kind: 'heal', x: p.x, y: p.y, vx: 0, vy: 0, value: 0, age: 0, seed: (p.id % 13) * 0.5, r: 11, dead: false,
+    }));
+
+    // Bullets + enemy bullets (extrapolated from the base snapshot using velocity)
+    game.bullets = (baseSnap.bullets || []).map((b) => ({
+      x: b.x + b.vx * extrapSec, y: b.y + b.vy * extrapSec, vx: b.vx, vy: b.vy,
+      crit: !!b.crit, color: b.color || '#4df5ff', r: b.crit ? 4.8 : 4.1, dead: false,
+    }));
+    game.enemyBullets = (baseSnap.ebullets || []).map((b) => ({
+      x: b.x + b.vx * extrapSec, y: b.y + b.vy * extrapSec, vx: b.vx, vy: b.vy,
+      r: b.r || 6, color: b.color || '#ff4d6d', dead: false,
+    }));
+
+    game.wave = latest.wave;
+    game.waveActive = latest.waveActive;
+    game.intermission = latest.intermission;
+    game.score = latest.score;
+    game.kills = latest.kills;
+    game.elapsed = latest.elapsed;
+    game.combo = latest.combo;
+    game.comboTimer = latest.comboTimer;
+  }
+
+  function readCoopControls(neutral) {
+    let mx = 0;
+    let my = 0;
+    let fire = false;
+    let aim = coop.lastAim;
+    if (!neutral) {
+      const k = input.keys;
+      let ix = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) + (touch.moveX || 0);
+      let iy = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) + (touch.moveY || 0);
+      const il = Math.hypot(ix, iy);
+      if (il > 1) { ix /= il; iy /= il; }
+      mx = ix;
+      my = iy;
+      const touchAiming = touch.aiming && Math.hypot(touch.aimX, touch.aimY) > 0.15;
+      const nowMs = performance.now();
+      const mouseDriven = mouse.down || (mouse.recentAt > 0 && nowMs - mouse.recentAt < 2200);
+      if (touchAiming) {
+        aim = Math.atan2(touch.aimY, touch.aimX);
+        fire = true;
+      } else if (inputMode === 'touch' && !mouseDriven) {
+        fire = false;
+      } else {
+        const z = view.zoom || 1;
+        const mwx = camera.x + mouse.x / z;
+        const mwy = camera.y + mouse.y / z;
+        aim = Math.atan2(mwy - player.y, mwx - player.x);
+        fire = mouse.down;
+      }
+      coop.lastAim = aim;
+    }
+    return { mx, my, aim: coop.lastAim, fire: !!fire, dash: false };
+  }
+
+  function onSelfShotVisual() {
+    player.recoil = Math.min(5.5, (player.recoil || 0) + 1.9);
+    game.crosshairPulse = Math.min(1, game.crosshairPulse + 0.45);
+    const mx = player.x + Math.cos(player.angle) * (player.radius + 19);
+    const my = player.y + Math.sin(player.angle) * (player.radius + 19);
+    emit(mx, my, 5, '#bffcff', { angle: player.angle, spread: 0.55, speed: [140, 420], life: [0.08, 0.2], size: [1, 2.3], drag: 6, dotChance: 0.25 });
+    Sound.play('shoot');
+  }
+
+  function updateCoop(dt, paused = false) {
+    if (!coop.active) return;
+    const now = performance.now();
+    const neutral = paused || coop.levelUpOpen;
+    const controls = readCoopControls(neutral);
+    coop.controls = controls;
+    updateCoopVisuals(now, neutral);
+
+    game.shake = Math.max(0, game.shake - (16 + game.shake * 4.5) * dt);
+    game.damageFlash = Math.max(0, game.damageFlash - dt * 2.8);
+    game.healFlash = Math.max(0, game.healFlash - dt * 2.2);
+    game.crosshairPulse = Math.max(0, game.crosshairPulse - dt * 5.5);
+    player.recoil *= Math.exp(-11 * dt);
+    updateEffects(dt);
+
+    if (!neutral) {
+      let guard = 0;
+      while (coop.pendingShots > 0 && guard < 3) {
+        guard++;
+        coop.pendingShots -= 1;
+        onSelfShotVisual();
+      }
+    } else {
+      coop.pendingShots = 0;
+    }
+
+    // Dash ghosts + trail while the server-side dash is active.
+    if (!neutral && !player.dead && player.dashTime > 0) {
+      player.ghostAcc = (player.ghostAcc || 0) + dt;
+      if (player.ghostAcc >= 0.018) {
+        player.ghostAcc = 0;
+        game.ghosts.push({ x: player.x, y: player.y, angle: player.angle, life: 0.24, maxLife: 0.24 });
+      }
+      if (Math.random() < dt * 80) {
+        const back = player.angle + Math.PI;
+        addParticle({
+          x: player.x + Math.cos(back) * 12 + rand(-6, 6), y: player.y + Math.sin(back) * 12 + rand(-6, 6),
+          vx: -player.vx * 0.2 + rand(-50, 50), vy: -player.vy * 0.2 + rand(-50, 50),
+          life: 0.26, maxLife: 0.26, size: rand(1, 2.4), color: Math.random() < 0.35 ? '#5d8cff' : '#3df5ff', drag: 4, dot: Math.random() < 0.3,
+        });
+      }
+    }
+
+    // 30 Hz input stream to the authoritative server.
+    coop.inputAcc += dt;
+    if (coop.inputAcc >= COOP_INPUT_INTERVAL) {
+      coop.inputAcc = 0;
+      const Net = window.NeonNet;
+      if (Net && Net.sendInput) {
+        let dash = false;
+        if (coop.dashQueued) {
+          if (!neutral && !player.dead) dash = true;
+          coop.dashQueued = false;
+        }
+        Net.sendInput({ mx: controls.mx, my: controls.my, aim: controls.aim, fire: controls.fire, dash });
+      }
+    }
+
+    // Camera follows the pilot, or an alive teammate while rebooting. Boss framing still applies.
+    const anchor = player.dead && coop.camAnchor ? coop.camAnchor : player;
+    const ct = cameraTargetFor(anchor);
+    const ck = 1 - Math.exp(-6.8 * dt);
+    camera.x += (ct.x - camera.x) * ck;
+    camera.y += (ct.y - camera.y) * ck;
+  }
+
+  function drawCoopTeammates(t) {
+    if (game.mode !== 'coop' || !coop.displayPlayers) return;
+    for (const p of coop.displayPlayers) {
+      if (p.id === coop.selfId) continue;
+      const col = COOP_SLOT_COLORS[p.slot % COOP_SLOT_COLORS.length] || '#3df5ff';
+      if (p.dead) {
+        drawCoopDownBeacon(p.x, p.y, p.downTimer || 0, col, p.name, p.slot);
+        continue;
+      }
+      const blink = p.invuln > 0 && Math.sin(t * 46) > 0;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      drawGlow(0, 0, p.dashTime > 0 ? 96 : 74, col, p.dashTime > 0 ? 0.45 : 0.24);
+      ctx.restore();
+      ctx.globalAlpha = blink ? 0.42 : 1;
+      ctx.rotate(p.angle);
+      const sp = Math.hypot(p.vx || 0, p.vy || 0);
+      const flick = 0.7 + Math.sin(t * 38 + p.slot * 1.7) * 0.2 + Math.min(1, sp / 340) * 0.25;
+      const flameLen = 15 * flick + (p.dashTime > 0 ? 22 : 0);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const fg = ctx.createLinearGradient(-11, 0, -11 - flameLen, 0);
+      fg.addColorStop(0, 'rgba(255,255,255,.92)');
+      fg.addColorStop(0.45, hexA(col, 0.7));
+      fg.addColorStop(1, hexA(col, 0));
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.moveTo(-11, -5.5);
+      ctx.lineTo(-11 - flameLen, 0);
+      ctx.lineTo(-11, 5.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.moveTo(23, 0);
+      ctx.lineTo(3, -9);
+      ctx.lineTo(-11, -15);
+      ctx.lineTo(-7, -4.5);
+      ctx.lineTo(-11, 0);
+      ctx.lineTo(-7, 4.5);
+      ctx.lineTo(-11, 15);
+      ctx.lineTo(3, 9);
+      ctx.closePath();
+      const hull = ctx.createLinearGradient(-12, -14, 22, 10);
+      const hullCols = shipHullColors(col);
+      hull.addColorStop(0, hullCols[0]);
+      hull.addColorStop(0.6, hullCols[1]);
+      hull.addColorStop(1, hullCols[2]);
+      ctx.fillStyle = hull;
+      ctx.fill();
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = col;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(20, 0);
+      ctx.lineTo(2, 0);
+      ctx.strokeStyle = 'rgba(255,255,255,.6)';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(5.5, 0, 3.4, 0, TAU);
+      ctx.fillStyle = '#f0fdff';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(5.5, 0, 1.6, 0, TAU);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.restore();
+
+      // Callsign + health bar
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      const w = Math.max(48, Math.min(96, 32 + p.name.length * 6));
+      const by = -35;
+      ctx.font = '700 10px "JetBrains Mono", "Cascadia Mono", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(3,6,14,.9)';
+      ctx.strokeText(p.name, 0, by - 6);
+      ctx.fillStyle = col;
+      ctx.fillText(p.name, 0, by - 6);
+      const ratio = clamp(p.hp / Math.max(1, p.maxHp), 0, 1);
+      ctx.fillStyle = 'rgba(4,8,18,.84)';
+      ctx.fillRect(-w / 2 - 1.5, by - 1.5, w + 3, 7);
+      ctx.fillStyle = 'rgba(255,255,255,.14)';
+      ctx.fillRect(-w / 2, by, w, 4);
+      ctx.fillStyle = col;
+      ctx.fillRect(-w / 2, by, w * ratio, 4);
+      ctx.restore();
+    }
+
+    // If the local pilot is down, draw their reboot beacon at their last position.
+    const selfNow = coop.latest && coop.latest.players ? findCoopEntity(coop.latest.players, coop.selfId) : null;
+    if (selfNow && selfNow.dead && coop.camAnchor) {
+      drawCoopDownBeacon(selfNow.x, selfNow.y, selfNow.downTimer || 0, '#3df5ff', 'YOU', selfNow.slot);
+    }
+  }
+
+  function drawCoopDownBeacon(x, y, downTimer, col, name, slot) {
+    ctx.save();
+    ctx.translate(x, y);
+    const k = 1 - clamp(downTimer / 6, 0, 1);
+    ctx.strokeStyle = 'rgba(255,77,109,.55)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 25, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 19, -Math.PI / 2, -Math.PI / 2 + TAU * k);
+    ctx.stroke();
+    ctx.fillStyle = '#ffe3a0';
+    ctx.font = '700 11px "JetBrains Mono", "Cascadia Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${Math.max(0, downTimer).toFixed(1)}s`, 0, 0);
+    ctx.restore();
+
+    ctx.save();
+    ctx.font = '700 10px "JetBrains Mono", "Cascadia Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(3,6,14,.9)';
+    const label = `${name} · REBOOTING`;
+    ctx.strokeText(label, x, y - 34);
+    ctx.fillStyle = '#ffb3c1';
+    ctx.fillText(label, x, y - 34);
+    ctx.restore();
+  }
+
+  function syncCoopRoster() {
+    const el = ui.coopRoster;
+    if (!el) return;
+    if (game.mode !== 'coop' || !coop.active || !coop.latest || game.state === 'result') {
+      if (!el.hidden) el.hidden = true;
+      return;
+    }
+    const players = coop.latest.players || [];
+    if (!players.length) return;
+    const html = players.slice().sort((a, b) => a.slot - b.slot).map((p) => {
+      const col = COOP_SLOT_COLORS[p.slot % COOP_SLOT_COLORS.length] || '#3df5ff';
+      const pct = clamp(p.hp / Math.max(1, p.maxHp), 0, 1);
+      const me = p.id === coop.selfId;
+      return `<div class="coop-roster-row${me ? ' me' : ''}${p.dead ? ' dead' : ''}" style="--slot-color:${col}">` +
+        `<div class="coop-roster-top"><span class="coop-roster-name">${escHtml(p.name)}${me ? ' · YOU' : ''}</span><span class="coop-roster-lv">LV ${pad(p.level)} · ${Math.ceil(p.hp)}/${p.maxHp}</span></div>` +
+        `<span class="coop-roster-hp"><i style="transform:scaleX(${pct.toFixed(3)})"></i></span>` +
+        (p.dead ? `<span class="coop-roster-state">DOWN · REBOOT ${Math.max(0, p.downTimer || 0).toFixed(1)}s</span>` : '') +
+        `</div>`;
+    }).join('');
+    if (el._html !== html) {
+      el._html = html;
+      el.innerHTML = html;
+    }
+    if (el.hidden) el.hidden = false;
+  }
+
+  function hideCoopLevelUpUi() {
+    if (!coop.levelUpOpen) return;
+    coop.levelUpOpen = false;
+    coop.levelUpBusy = false;
+    coop.levelUpChoices = [];
+    coop.pendingLevelUp = null;
+    if (game.mode === 'coop' && game.state === 'playing' && ui.screenLevelup && !ui.screenLevelup.hidden) {
+      showScreen(null);
+    }
+  }
+
+  function openCoopLevelUp(msg) {
+    if (!msg || !Array.isArray(msg.choices) || !msg.choices.length) return;
+    if (game.mode !== 'coop' || !coop.active) return;
+    coop.levelUpOpen = true;
+    coop.levelUpBusy = false;
+    coop.pendingLevelUp = null;
+    coop.levelUpChoices = msg.choices.map((id) => UPGRADES.find((u) => u.id === id) || (id === 'overcharge' ? OVERCHARGE : UPGRADES[0]));
+    const stacks = msg.stacks || {};
+    const queued = Math.max(0, msg.queued || 0);
+    ui.levelupQueue.hidden = queued <= 0;
+    ui.levelupQueue.textContent = queued > 0 ? `+${queued} MORE QUEUED` : '';
+    ui.levelupSub.textContent = `Squad link active — choose fast, the fight keeps going! Level ${msg.level} pilot`;
+    ui.upgradeCards.innerHTML = upgradeCardsHtml(coop.levelUpChoices, (u) => Number(stacks[u.id]) || 0);
+    ui.screenLevelup.scrollTop = 0;
+    Sound.play('levelup');
+    showScreen('levelup');
+  }
+
+  function chooseCoopUpgradeByIndex(index) {
+    if (game.mode !== 'coop' || !coop.levelUpOpen || coop.levelUpBusy) return;
+    const u = coop.levelUpChoices[index];
+    if (!u) return;
+    const Net = window.NeonNet;
+    if (!Net || !Net.chooseUpgrade) return;
+    coop.levelUpBusy = true;
+    Sound.resume();
+    Sound.play('ui');
+    Net.chooseUpgrade(u.id).catch((err) => {
+      coop.levelUpBusy = false;
+      showToast('AUGMENT LINK', 'Could not install augment', (err && err.message) || String(err), '#ff4d6d', 3000);
+    });
+  }
+
+  function onCoopGameEvent(msg) {
+    if (!msg || !msg.t) return;
+    if (msg.t === 'coop_levelup') {
+      if (game.mode === 'coop' && coop.active) {
+        // While the overlay is already open, a fresh offer means "you just picked and another level is queued".
+        if (game.state === 'playing') openCoopLevelUp(msg);
+        else coop.pendingLevelUp = msg;
+      }
+    } else if (msg.t === 'coop_levelup_done') {
+      coop.levelUpBusy = false;
+      coop.pendingLevelUp = null;
+      if (coop.levelUpOpen) {
+        coop.levelUpOpen = false;
+        coop.levelUpChoices = [];
+        if (game.mode === 'coop' && game.state === 'playing') {
+          showScreen(null);
+          mouse.overUI = false;
+          focusGameInput();
+          lastFrame = performance.now();
+          syncHud(true);
+        }
+      }
+    } else if (msg.t === 'coop_result') {
+      if (game.mode === 'coop') showCoopResult(msg.result);
+    }
+  }
+
+  function showCoopResult(result) {
+    if (!result || coop.resultShown) return;
+    coop.resultShown = true;
+    coop.levelUpOpen = false;
+    coop.levelUpBusy = false;
+    coop.pendingLevelUp = null;
+    coop.levelUpChoices = [];
+    mouse.down = false;
+    resetAllSticks();
+    input.keys.clear();
+    if (ui.coopRoster) ui.coopRoster.hidden = true;
+    const selfMember = (result.members || []).find((m) => m.id === coop.selfId);
+    const reason = result.reason || 'wipe';
+    renderResultScreen({
+      kicker: '// SQUAD LINK // ADVENTURE REPORT',
+      title: reason === 'wipe' ? 'SQUAD WIPED' : 'ADVENTURE ENDED',
+      sub: `SQUAD ${result.code || (coop.room && coop.room.code) || '----'} · WAVE ${pad(result.wave || 1)} · ${formatTime(result.elapsed || 0)}`,
+      accent: '#ff6b84', win: false,
+      stats: [
+        { label: 'TEAM SCORE', value: formatScore(result.score || 0), tone: 'good' },
+        { label: 'WAVE REACHED', value: String(result.wave || 1) },
+        { label: 'TEAM KILLS', value: String(result.kills || 0) },
+        { label: 'YOUR KILLS', value: String(selfMember ? selfMember.kills : 0) },
+        { label: 'YOUR LEVEL', value: String(selfMember ? selfMember.level : player.level) },
+        { label: 'TIME', value: formatTime(result.elapsed || 0) },
+      ],
+      note: 'Every pilot has to be down at once for a squad wipe. Downed pilots reboot after 6 seconds while a teammate is still flying — and clearing a wave brings the whole squad back. Tougher enemies mean sticking together matters.',
+      actions: [
+        { label: 'QUICK PLAY AGAIN', primary: true, action: 'coop-again' },
+        { label: 'BACK TO SQUAD HUB', action: 'coop-hub' },
+        { label: 'MAIN MENU', action: 'menu' },
+      ],
+    });
+    setState('result');
+    showScreen('result');
+    Sound.play('gameover');
+  }
+
+  function leaveCoopResultToHub(playAgain) {
+    const Net = window.NeonNet;
+    coop.resultShown = false;
+    hideCoopLevelUpUi();
+    openSquadHub();
+    if (!Net) return;
+    if (playAgain) {
+      Net.quickPlay().catch((err) => {
+        showToast('QUICK PLAY', 'Could not start a new run', (err && err.message) || String(err), '#ff4d6d', 3400);
+      });
+    } else {
+      const p = Net.leaveRoom();
+      if (p && p.catch) p.catch(() => {});
+    }
   }
 
   /* ───────────────────────────── HUD sync ───────────────────────────── */
@@ -4735,6 +5678,15 @@
       const d = game.duel;
       txt(ui.hudWave, 'wave', formatTime(Math.max(0, Math.ceil(d.timeLeft))), force);
       txt(ui.hudRemaining, 'rem', d.intro > 0 ? 'READY' : 'AUTO-AIM ON', force);
+    } else if (game.mode === 'coop') {
+      const snap = coop.latest;
+      txt(ui.hudWave, 'wave', pad(Math.max(1, game.wave || 1)), force);
+      let remText;
+      if (player.dead) remText = `REBOOTING ${Math.max(0, player.downTimer || 0).toFixed(1)}s`;
+      else if (snap && snap.waveActive) remText = `HOSTILES ${snap.remaining}`;
+      else if (!snap || snap.wave === 0) remText = 'STANDBY';
+      else remText = `NEXT WAVE ${Math.max(0, snap.intermission || 0).toFixed(1)}s`;
+      txt(ui.hudRemaining, 'rem', remText, force);
     } else if (game.mode === 'planet') {
       txt(ui.hudWave, 'wave', `${pad(Math.max(1, game.wave))}/${Math.max(1, game.totalWaves)}`, force);
       let remText;
@@ -4754,7 +5706,13 @@
 
     txt(ui.hudScore, 'score', padScore(game.score), force);
     txt(ui.hudTime, 'time', formatTime(game.elapsed), force);
-    txt(ui.hudBest, 'best', 'BEST ' + padScore(Math.max(bestScore, game.score)), force);
+    let bestLine = 'BEST ' + padScore(Math.max(bestScore, game.score));
+    if (game.mode === 'coop') {
+      const ps = (coop.latest && coop.latest.players) || [];
+      const aliveN = ps.filter((p) => !p.dead).length;
+      bestLine = `SQUAD ${aliveN}/${Math.max(0, ps.length)} ALIVE`;
+    }
+    txt(ui.hudBest, 'best', bestLine, force);
 
     const mult = 1 + Math.min(game.combo, 20) * 0.05;
     const comboOn = game.combo >= 2 && game.state === 'playing' && game.comboTimer > 0;
@@ -4812,7 +5770,8 @@
       txt(ui.bossName, 'bossName', boss.bossName || 'GIANT BOSS', force);
       const tierTitle = (boss.bossTitle || 'THREAT OMEGA').replace(/\s+(OVERSEER|COLOSSUS|HIVE QUEEN|QUEEN)$/, '');
       txt(ui.bossTier, 'bossTier', `// ${tierTitle} // TIER ${roman(boss.tier || 1)}`, force);
-      txt(ui.bossPhase, 'bossPhase', boss.enraged ? 'ENRAGED' : `PHASE ${['I', 'II', 'III'][boss.phase - 1] || 'I'}`, force);
+      const phaseLabel = boss.enraged ? 'ENRAGED' : `PHASE ${['I', 'II', 'III'][boss.phase - 1] || 'I'}`;
+      txt(ui.bossPhase, 'bossPhase', `${phaseLabel} · ${formatScore(Math.ceil(boss.hp))} HP`, force);
     }
 
     if (ui.campaignPanel && game.mode === 'planet') {
@@ -4836,6 +5795,7 @@
     }
 
     syncMissionHud();
+    syncCoopRoster();
   }
 
   /* ───────────────────────────── Screens & flow ───────────────────────────── */
@@ -4880,8 +5840,8 @@
   }
 
   function setBodyMode(mode) {
-    document.body.classList.remove('mode-planet', 'mode-ranked', 'mode-endless');
-    if (mode === 'planet' || mode === 'ranked' || mode === 'endless') {
+    document.body.classList.remove('mode-planet', 'mode-ranked', 'mode-endless', 'mode-coop');
+    if (mode === 'planet' || mode === 'ranked' || mode === 'endless' || mode === 'coop') {
       document.body.dataset.mode = mode;
       document.body.classList.add('mode-' + mode);
     } else {
@@ -4899,7 +5859,8 @@
 
   function newRun(mode = 'endless', opts = {}) {
     game = createEmptyGame();
-    game.mode = mode === 'planet' || mode === 'ranked' ? mode : 'endless';
+    game.mode = mode === 'planet' || mode === 'ranked' || mode === 'coop' ? mode : 'endless';
+    if (ui.coopRoster && game.mode !== 'coop') ui.coopRoster.hidden = true;
     if (game.mode === 'planet') {
       game.planet = clamp(Number(opts.planet) || 1, 1, PLANETS.length);
       game.level = clamp(Number(opts.level) || 1, 1, 5);
@@ -5061,6 +6022,18 @@
 
   function renderPauseContracts() {
     if (!ui.pauseContractsList) return;
+    if (game.mode === 'coop') {
+      const room = coop.room;
+      const ps = (coop.latest && coop.latest.players) || [];
+      const aliveN = ps.filter((p) => !p.dead).length;
+      ui.pauseInfoTitle.textContent = 'SQUAD ADVENTURE';
+      ui.pauseContractsCount.textContent = `WAVE ${Math.max(1, game.wave || 1)}`;
+      ui.pauseContractsList.innerHTML =
+        pauseRow('#8cff6b', room ? `SQUAD ${room.code}` : 'CO-OP ADVENTURE', `${aliveN}/${Math.max(1, ps.length)} ALIVE`, 'Shared XP · bosses every 5 waves · downed pilots reboot after 6 seconds while a teammate is still flying.', null) +
+        pauseRow('#ffd166', 'TEAM SCORE', formatScore(game.score || 0), `Team kills ${game.kills || 0} · Tougher enemies, slower level-ups, bigger squad fights.`, null) +
+        pauseRow('#3df5ff', 'NO PAUSE ONLINE', 'LIVE', inputMode === 'touch' ? 'The fight continues while this menu is open. Your pilot holds position; leave the adventure to stop playing.' : 'The fight continues while this menu is open. Your pilot holds position; press P or Esc to jump back in.', null);
+      return;
+    }
     if (game.mode === 'planet') {
       const pinfo = planetById(game.planet);
       const wavePct = ((Math.max(0, game.wave - 1) / Math.max(1, game.totalWaves)) * 100);
@@ -5096,6 +6069,7 @@
 
   function openPause() {
     if (game.state !== 'playing') return;
+    if (game.mode === 'coop' && coop.levelUpOpen) return;
     mouse.down = false;
     resetAllSticks();
     Sound.play('ui');
@@ -5103,9 +6077,19 @@
     showScreen('pause');
     renderPauseContracts();
     if (ui.pauseControls) ui.pauseControls.innerHTML = game.mode === 'ranked' ? RANKED_PAUSE_HINT : DEFAULT_PAUSE_HINT;
+    const coopMode = game.mode === 'coop';
+    const resumeSpan = ui.btnResume ? ui.btnResume.querySelector('span') : null;
+    const pauseEyebrow = ui.screenPause ? ui.screenPause.querySelector('.eyebrow') : null;
+    if (pauseEyebrow) pauseEyebrow.innerHTML = '<span class="eyebrow-dot"></span>' + (coopMode ? 'SQUAD LINK ACTIVE' : 'SIMULATION HALTED');
+    if (ui.pauseTitle) ui.pauseTitle.textContent = coopMode ? 'SQUAD MENU' : 'PAUSED';
+    if (ui.pauseSub) ui.pauseSub.textContent = coopMode ? 'The shared adventure keeps running while this menu is open. Your pilot holds position.' : 'Take a breath. The swarm will wait.';
+    if (resumeSpan) resumeSpan.textContent = coopMode ? 'BACK TO ADVENTURE' : 'RESUME RUN';
     const restartBtn = ui.btnRestartPause;
     const quitBtn = ui.btnQuit;
-    if (game.mode === 'ranked') {
+    if (coopMode) {
+      restartBtn.hidden = true;
+      quitBtn.textContent = 'LEAVE ADVENTURE';
+    } else if (game.mode === 'ranked') {
       restartBtn.hidden = true;
       quitBtn.textContent = 'FORFEIT DUEL';
     } else if (game.mode === 'planet') {
@@ -5129,6 +6113,12 @@
     resetAllSticks();
     const ae = document.activeElement;
     if (ae && ae.blur) ae.blur();
+    if (game.mode === 'coop' && coop.pendingLevelUp) {
+      const msg = coop.pendingLevelUp;
+      coop.pendingLevelUp = null;
+      openCoopLevelUp(msg);
+      return;
+    }
     focusGameInput();
     lastFrame = performance.now();
   }
@@ -5201,12 +6191,24 @@
       findRankedFight();
     } else if (action === 'open-ranked') {
       openRankedScreen();
+    } else if (action === 'coop-hub') {
+      leaveCoopResultToHub(false);
+    } else if (action === 'coop-again') {
+      leaveCoopResultToHub(true);
     } else if (action === 'menu') {
+      if (game.mode === 'coop' && window.NeonNet) {
+        const p = window.NeonNet.leaveRoom();
+        if (p && p.catch) p.catch(() => {});
+      }
       goMenu();
     }
   }
 
   function quitFromPause() {
+    if (game.mode === 'coop') {
+      leaveCoopToHub();
+      return;
+    }
     if (game.mode === 'ranked' && game.duel && !game.duel.ended) {
       finishDuel(false, 'forfeit');
       return;
@@ -5827,15 +6829,9 @@
     return pool.slice(0, 3);
   }
 
-  function renderLevelUpChoices() {
-    const choices = rollUpgrades();
-    game.levelChoices = choices;
-    const queued = Math.max(0, game.pendingLevelUps - 1);
-    ui.levelupQueue.hidden = queued <= 0;
-    ui.levelupQueue.textContent = queued > 0 ? `+${queued} MORE QUEUED` : '';
-    ui.levelupSub.textContent = `Install one augment to continue. Level ${player.level} pilot`;
-    ui.upgradeCards.innerHTML = choices.map((u, i) => {
-      const stack = player.up[u.id] || 0;
+  function upgradeCardsHtml(choices, stackOf) {
+    return choices.map((u, i) => {
+      const stack = Math.max(0, Number(stackOf(u, i)) || 0);
       const nextTier = Math.min(stack + 1, u.max);
       let pips = '';
       for (let k = 0; k < u.max; k++) pips += `<i class="pip${k < nextTier ? ' on' : ''}"></i>`;
@@ -5849,6 +6845,16 @@
         `<div class="card-foot"><div class="card-pips" aria-hidden="true">${pips}</div><span class="card-tier">${tierLabel}</span></div>` +
         `</button>`;
     }).join('');
+  }
+
+  function renderLevelUpChoices() {
+    const choices = rollUpgrades();
+    game.levelChoices = choices;
+    const queued = Math.max(0, game.pendingLevelUps - 1);
+    ui.levelupQueue.hidden = queued <= 0;
+    ui.levelupQueue.textContent = queued > 0 ? `+${queued} MORE QUEUED` : '';
+    ui.levelupSub.textContent = `Install one augment to continue. Level ${player.level} pilot`;
+    ui.upgradeCards.innerHTML = upgradeCardsHtml(choices, (u) => player.up[u.id] || 0);
     ui.screenLevelup.scrollTop = 0;
   }
 
@@ -5863,6 +6869,7 @@
   }
 
   function chooseUpgrade(index) {
+    if (game.mode === 'coop') { chooseCoopUpgradeByIndex(index); return; }
     if (game.state !== 'levelup') return;
     const u = game.levelChoices[index];
     if (!u) return;
@@ -6068,10 +7075,12 @@
       }
       return;
     }
-    if (game.state === 'leaderboard' || game.state === 'planets' || game.state === 'ranked') {
+    if (game.state === 'leaderboard' || game.state === 'planets' || game.state === 'ranked' || game.state === 'squad') {
       if (!e.repeat && code === 'Escape') {
         e.preventDefault();
-        if (game.state === 'leaderboard') closeLeaderboard(); else goMenu();
+        if (game.state === 'leaderboard') closeLeaderboard();
+        else if (game.state === 'squad') { if (window.__neonCoopBridge && window.__neonCoopBridge.closeHub) window.__neonCoopBridge.closeHub(); }
+        else goMenu();
       }
       return;
     }
@@ -6079,6 +7088,20 @@
     if (code === 'KeyM' && !e.repeat) {
       e.preventDefault();
       toggleMute();
+      return;
+    }
+
+    // Co-op level-up cards are non-blocking: the squad keeps fighting while you choose an augment.
+    if (game.mode === 'coop' && coop.levelUpOpen && game.state === 'playing') {
+      if (!e.repeat) {
+        const m = /^(?:Digit|Numpad)([1-3])$/.exec(code);
+        if (m) {
+          e.preventDefault();
+          chooseUpgrade(parseInt(m[1], 10) - 1);
+        } else if (code === 'Escape' || code === 'KeyP') {
+          e.preventDefault();
+        }
+      }
       return;
     }
 
@@ -6315,7 +7338,10 @@
 
     if (game.state === 'playing') {
       updateGame(dt);
-    } else if (game.state === 'menu') {
+    } else if (game.mode === 'coop' && game.state === 'paused') {
+      // The shared adventure never pauses: keep interpolating snapshots and sending idle inputs.
+      updateCoop(dt, true);
+    } else if (game.state === 'menu' || game.state === 'squad') {
       updateMenuCamera(dt);
     } else if (game.state === 'gameover') {
       updateEffects(dt);
@@ -6329,12 +7355,13 @@
     }
 
     render(t);
-    if (game.state !== 'menu') syncHud();
+    if (game.state !== 'menu' && game.state !== 'squad') syncHud();
     requestAnimationFrame(frame);
   }
 
   /* ───────────────────────────── Wiring & init ───────────────────────────── */
 
+  ui.btnModeCoop.addEventListener('click', openSquadHub);
   ui.btnModePlanets.addEventListener('click', () => openPlanetsScreen());
   ui.btnModeRanked.addEventListener('click', () => openRankedScreen());
   ui.btnModeEndless.addEventListener('click', startEndless);
@@ -6462,6 +7489,7 @@
   resetCamera();
   syncHud(true);
   initOnline();
+  initCoopNet();
   requestAnimationFrame((now) => {
     lastFrame = now;
     requestAnimationFrame(frame);

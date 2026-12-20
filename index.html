@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#050812">
-  <meta name="description" content="NEON PURGE is a fast top-down arena shooter with a five planet campaign, ship upgrades, ranked duels against other pilots and an online leaderboard. Free on desktop and phone.">
-  <meta property="og:title" content="NEON PURGE | Planets, Ranked Duels and Endless">
-  <meta property="og:description" content="Upgrade your ship across five planets, duel other pilots in Ranked, and climb the online leaderboard. Free to play on desktop and phone.">
+  <meta name="description" content="NEON PURGE is a fast top-down arena shooter with a five planet campaign, live co-op adventures with friends, ranked duels and an online leaderboard. Free on desktop and phone.">
+  <meta property="og:title" content="NEON PURGE | Co-op Adventures, Planets, Ranked Duels and Endless">
+  <meta property="og:description" content="Squad up with friends on live co-op servers, upgrade your ship across five planets, duel other pilots in Ranked, and climb the online leaderboard.">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary">
   <title>NEON PURGE | 2D Arena Shooter</title>
@@ -76,6 +76,8 @@
         </div>
       </section>
     </div>
+
+    <div id="coop-roster" class="coop-roster" hidden aria-label="Squad status"></div>
 
     <div class="boss-bar" id="boss-bar" hidden aria-label="Boss health">
       <div class="boss-head">
@@ -178,9 +180,17 @@
           <span class="logo-main" data-text="//PURGE"><span class="logo-slash">//</span>PURGE</span>
         </h1>
         <p class="menu-tagline">The grid is overrun. <strong>Light it up.</strong></p>
-        <p class="menu-desc">Fly the planet campaign, upgrade your ship, and duel other pilots' saved ships in Ranked. Or jump into Endless and chase the best score.</p>
+        <p class="menu-desc">Fly the planet campaign, upgrade your ship, and duel other pilots' saved ships in Ranked. Squad up with friends in live Co-op Adventures, or jump into Endless and chase the best score.</p>
 
         <div class="mode-grid" aria-label="Game modes">
+          <button id="btn-mode-coop" class="mode-card mode-coop" type="button" style="--mode-color:#8cff6b">
+            <span class="mode-coop-copy">
+              <span class="mode-tag">LIVE SERVERS · 1–4 PILOTS</span>
+              <strong>CO-OP ADVENTURES</strong>
+            </span>
+            <span class="mode-desc" id="mode-coop-sub">SQUAD UP WITH FRIENDS · PLAY WITH ANYONE</span>
+            <span class="mode-cta">SQUAD UP</span>
+          </button>
           <button id="btn-mode-planets" class="mode-card mode-planets" type="button" style="--mode-color:#ffb03d">
             <span class="mode-tag">CAMPAIGN</span>
             <strong>PLANETS</strong>
@@ -314,15 +324,15 @@
             <div class="brief-item">
               <span class="brief-num">02</span>
               <div>
-                <strong>RANKED DUELS</strong>
-                <p>Stake credits and fight other pilots' saved ships. Aim is automatic in Ranked, so movement wins.</p>
+                <strong>CO-OP ADVENTURES</strong>
+                <p>Squad with up to four pilots on live servers. Add friends by username, share XP and fell giant bosses together.</p>
               </div>
             </div>
             <div class="brief-item">
               <span class="brief-num">03</span>
               <div>
-                <strong>ENDLESS SURVIVAL</strong>
-                <p>Classic waves, contracts and augments. No upgrades carried in. Just you and the personal best.</p>
+                <strong>RANKED &amp; ENDLESS</strong>
+                <p>Stake credits in automatic-fire Ranked duels, or chase your personal best in classic Endless survival.</p>
               </div>
             </div>
           </div>
@@ -334,7 +344,7 @@
       </aside>
     </div>
     <footer class="menu-footer">
-      <span>BUILD 4.0.0 <b>//</b> DESKTOP + MOBILE + ONLINE</span>
+      <span>BUILD 5.0.0 <b>//</b> CO-OP SERVERS + FRIENDS</span>
       <span class="footer-mid">NO EXTRACTION. NO MERCY.</span>
       <span>KEYBOARD + MOUSE / TOUCH STICKS <b>//</b> HEADPHONES RECOMMENDED</span>
     </footer>
@@ -577,6 +587,80 @@
     </div>
   </section>
 
+  <!-- ─────────────────────────── CO-OP SQUAD HUB ─────────────────────────── -->
+  <section id="screen-coop" class="overlay overlay-planets overlay-coop" role="dialog" aria-modal="true" hidden aria-labelledby="coop-title">
+    <div class="planets-shell coop-shell">
+      <header class="planets-top">
+        <button id="btn-coop-back" class="btn btn-quiet btn-compact" type="button">BACK TO MENU</button>
+        <div class="planets-title">
+          <p class="eyebrow"><span class="eyebrow-dot"></span>LIVE SERVERS <span class="eyebrow-id">// SQUAD HUB</span></p>
+          <h2 id="coop-title" class="overlay-title options-title">CO-OP ADVENTURES</h2>
+        </div>
+        <div class="coop-id-box">
+          <div class="wallet-box coop-pilot-box"><span>PILOT CALLSIGN</span><strong id="coop-self-name">NOT LINKED</strong></div>
+          <div class="coop-conn"><span id="coop-conn-dot" class="coop-conn-dot offline"></span><span id="coop-conn-label" class="coop-conn-label">OFFLINE</span></div>
+        </div>
+      </header>
+
+      <div id="coop-banner" class="coop-banner" hidden>
+        <div class="coop-banner-copy">
+          <strong id="coop-banner-title">CONNECT TO THE ADVENTURE SERVER</strong>
+          <span id="coop-banner-text"></span>
+        </div>
+        <form id="coop-server-form" class="coop-banner-form" hidden autocomplete="off">
+          <input id="coop-server-input" type="text" spellcheck="false" placeholder="ws://localhost:8080/ws or wss://your-server/ws" aria-label="Adventure server address">
+          <button class="btn btn-primary btn-compact" type="submit"><span>CONNECT</span></button>
+        </form>
+        <form id="coop-name-form" class="coop-banner-form" hidden autocomplete="off">
+          <input id="coop-name-input" type="text" maxlength="18" spellcheck="false" placeholder="Choose a pilot callsign" aria-label="Pilot callsign">
+          <button class="btn btn-primary btn-compact" type="submit"><span>CLAIM CALLSIGN</span></button>
+        </form>
+        <p id="coop-name-error" class="coop-name-error" role="alert" hidden></p>
+      </div>
+
+      <div class="coop-layout">
+        <div class="coop-main">
+          <section class="coop-panel coop-squad-panel" aria-label="Squad lobby">
+            <div class="coop-panel-head">
+              <span class="eyebrow">SQUAD <span class="eyebrow-id" id="coop-squad-tag">// FORMING</span></span>
+              <span id="coop-room-code-wrap" class="coop-room-code" hidden>CODE <b id="coop-room-code">----</b><button id="btn-coop-copy" class="coop-mini-action" type="button">COPY</button></span>
+            </div>
+            <div id="coop-squad-body" class="coop-squad-body"></div>
+            <form id="coop-join-form" class="coop-join-row" hidden autocomplete="off">
+              <input id="coop-join-input" type="text" maxlength="6" placeholder="Enter squad code" aria-label="Squad code" spellcheck="false">
+              <button class="btn btn-ghost btn-compact" type="submit"><span>JOIN BY CODE</span></button>
+            </form>
+          </section>
+
+          <section class="coop-panel coop-open-panel" aria-label="Open adventures">
+            <div class="coop-panel-head">
+              <span class="eyebrow">OPEN ADVENTURES <span class="eyebrow-id">// PLAY WITH ANYONE</span></span>
+              <button id="btn-coop-refresh" class="coop-mini-action" type="button">REFRESH</button>
+            </div>
+            <div id="coop-open-list" class="coop-list"></div>
+          </section>
+        </div>
+
+        <aside class="coop-side">
+          <section class="coop-panel coop-friends-panel" aria-label="Friends">
+            <div class="coop-panel-head">
+              <span class="eyebrow">FRIENDS <span class="eyebrow-id" id="coop-friends-count">// 0 ONLINE · 0 TOTAL</span></span>
+            </div>
+            <form id="coop-add-friend" class="coop-add-row" autocomplete="off">
+              <input id="coop-friend-input" type="text" maxlength="18" placeholder="Add friend by username" aria-label="Friend username" spellcheck="false">
+              <button class="btn btn-primary btn-compact" type="submit"><span>ADD</span></button>
+            </form>
+            <p id="coop-friend-msg" class="coop-inline-msg" role="status" hidden></p>
+            <div id="coop-invites"></div>
+            <div id="coop-friend-requests"></div>
+            <div id="coop-friends-list" class="coop-list"></div>
+            <p class="coop-footnote">Friends add each other by exact callsign. Your callsign is shown at the top of this hub.</p>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </section>
+
   <!-- ─────────────────────────── RANKED LOBBY ─────────────────────────── -->
   <section id="screen-ranked" class="overlay overlay-planets overlay-ranked" role="dialog" aria-modal="true" hidden aria-labelledby="ranked-title">
     <div class="planets-shell">
@@ -653,6 +737,7 @@
 
   <script src="vendor/supabase.min.js" defer></script>
   <script src="online.js" defer></script>
+  <script src="coop.js" defer></script>
   <script src="game.js" defer></script>
 </body>
 </html>

@@ -6652,3 +6652,777 @@ body.compact-ui[data-state='result'] .mobile-note {
     padding-top: 10px;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   CO-OP ADVENTURES — Squad Hub, friends, live squad HUD
+   ═══════════════════════════════════════════════════════════════ */
+
+body[data-state='squad'] .hud,
+body[data-state='coop-result'] .hud {
+  visibility: hidden;
+  opacity: 0;
+}
+
+/* Featured menu card */
+.mode-grid .mode-card.mode-coop {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 14px;
+  min-height: 64px;
+  padding: 10px 14px 10px 13px;
+  border-color: rgba(140, 255, 107, 0.4);
+  background: linear-gradient(105deg, rgba(16, 44, 40, 0.82), rgba(9, 22, 38, 0.86));
+}
+.mode-grid .mode-card.mode-coop:hover {
+  border-color: #8cff6b;
+  background: linear-gradient(105deg, rgba(20, 58, 52, 0.92), rgba(10, 26, 44, 0.95));
+  box-shadow: 0 14px 30px -20px #8cff6b;
+}
+.mode-coop-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mode-card.mode-coop strong {
+  font-size: 16px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+.mode-card.mode-coop .mode-desc {
+  overflow: hidden;
+  color: #a9c7d8;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mode-card.mode-coop .mode-cta {
+  margin-top: 0;
+  white-space: nowrap;
+}
+.mode-card.mode-coop::before {
+  width: 28%;
+  height: 2px;
+  background: linear-gradient(90deg, #8cff6b, transparent);
+}
+
+/* Hub shell */
+.overlay-coop {
+  z-index: 34;
+  background:
+    radial-gradient(ellipse 58% 48% at 12% 8%, rgba(18, 68, 64, 0.46), transparent 62%),
+    radial-gradient(ellipse 48% 50% at 90% 84%, rgba(44, 62, 128, 0.28), transparent 62%),
+    linear-gradient(160deg, #040a12 0%, #050e18 55%, #04070f 100%);
+}
+.coop-shell {
+  max-width: 1220px;
+}
+.coop-id-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.coop-pilot-box {
+  border-color: rgba(140, 255, 107, 0.3);
+  background: rgba(12, 30, 20, 0.52);
+}
+.coop-pilot-box strong {
+  max-width: 220px;
+  overflow: hidden;
+  color: #b7ff9e;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.coop-conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border: 1px solid rgba(126, 170, 255, 0.16);
+  background: rgba(8, 16, 30, 0.65);
+  color: #93acd4;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+.coop-conn-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #7489ad;
+}
+.coop-conn-dot.online { background: #8cff6b; box-shadow: 0 0 9px #8cff6b; }
+.coop-conn-dot.warn { background: #ffc83d; box-shadow: 0 0 9px #ffc83d; }
+.coop-conn-dot.error { background: #ff4d6d; box-shadow: 0 0 9px #ff4d6d; }
+.coop-conn-dot.offline { background: #64799e; }
+
+.coop-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 200, 61, 0.34);
+  background: linear-gradient(120deg, rgba(34, 28, 10, 0.72), rgba(10, 19, 34, 0.86));
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+}
+.coop-banner[hidden] { display: none !important; }
+.coop-banner-copy {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.coop-banner-copy strong {
+  color: #ffe6a6;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+.coop-banner-copy span {
+  color: #b8c7dc;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.coop-banner-form {
+  display: flex;
+  flex: 1 1 360px;
+  gap: 8px;
+  min-width: 0;
+}
+.coop-banner-form input,
+.coop-panel input {
+  min-width: 0;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid rgba(126, 170, 255, 0.24);
+  border-radius: 0;
+  outline: none;
+  background: rgba(6, 12, 26, 0.86);
+  color: #eef7ff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.coop-banner-form input { flex: 1; }
+.coop-banner-form input:focus,
+.coop-panel input:focus {
+  border-color: rgba(61, 245, 255, 0.65);
+  box-shadow: 0 0 0 2px rgba(61, 245, 255, 0.12);
+}
+.coop-banner-form input::placeholder,
+.coop-panel input::placeholder { color: #6981a9; }
+.coop-banner-form input:disabled { opacity: 0.55; }
+.coop-name-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: #ff8a9f;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.45;
+}
+.coop-banner .btn-compact,
+.coop-panel .btn-compact {
+  min-height: 38px;
+  padding: 0 13px;
+  font-size: 10.5px;
+  white-space: nowrap;
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+}
+.btn:disabled {
+  cursor: default;
+  opacity: 0.5;
+  transform: none !important;
+  box-shadow: none !important;
+}
+.btn-primary:disabled::after { display: none; }
+
+/* Hub layout */
+.coop-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.28fr) minmax(310px, 0.82fr);
+  gap: 14px;
+  align-items: start;
+}
+.coop-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.coop-side { min-width: 0; }
+.coop-panel {
+  padding: 12px 14px 13px;
+  border: 1px solid rgba(126, 170, 255, 0.16);
+  background: linear-gradient(160deg, rgba(11, 23, 42, 0.86), rgba(5, 11, 22, 0.88));
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%);
+  backdrop-filter: blur(8px);
+}
+.coop-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  min-height: 24px;
+}
+.coop-panel-head .eyebrow {
+  gap: 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+}
+.coop-panel-head .eyebrow-id { font-size: 8.5px; }
+.coop-room-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #7f99c2;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.1em;
+}
+.coop-room-code b {
+  color: #b7ff9e;
+  font-size: 15px;
+  letter-spacing: 0.16em;
+  text-shadow: 0 0 12px rgba(140, 255, 107, 0.35);
+}
+.coop-mini-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 27px;
+  padding: 0 9px;
+  border: 1px solid rgba(132, 176, 255, 0.28);
+  background: rgba(14, 27, 50, 0.82);
+  color: #cfe2ff;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.coop-mini-action:hover {
+  border-color: rgba(61, 245, 255, 0.6);
+  background: rgba(20, 44, 74, 0.92);
+  color: #ffffff;
+}
+.coop-mini-action.primary {
+  border-color: transparent;
+  background: linear-gradient(110deg, #b6fbff, #46f3ff 55%, #43c9ff);
+  color: #02131b;
+  font-weight: 700;
+}
+.coop-mini-action.primary:hover { background: linear-gradient(110deg, #d7fdff, #6cf6ff 55%, #5bd5ff); }
+.coop-x-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid transparent;
+  color: #6f88b0;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.coop-x-btn:hover { border-color: rgba(255, 77, 109, 0.35); color: #ff8da0; background: rgba(255, 77, 109, 0.08); }
+
+/* Squad body */
+.coop-squad-body { min-width: 0; }
+.coop-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-bottom: 10px;
+}
+.coop-hero-actions .btn { flex: 1 1 180px; }
+.coop-hero-actions .btn-lg {
+  min-height: 50px;
+  font-size: 14.5px;
+  padding: 0 18px;
+}
+.coop-hero-actions .btn-ghost { min-height: 50px; font-size: 13px; }
+.coop-hint {
+  margin: 0 0 9px;
+  color: #8fa7cb;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.coop-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 11px;
+}
+.coop-facts span {
+  padding: 4px 7px;
+  border: 1px solid rgba(126, 170, 255, 0.16);
+  background: rgba(6, 13, 27, 0.55);
+  color: #93afd6;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  letter-spacing: 0.08em;
+}
+.coop-join-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(126, 170, 255, 0.11);
+}
+.coop-join-row input {
+  flex: 1;
+  max-width: 190px;
+  height: 36px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+.coop-join-row .btn { min-height: 36px; }
+.coop-join-row[hidden] { display: none !important; }
+
+/* Lobby */
+.coop-lobby-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+  padding: 9px 11px;
+  border: 1px solid rgba(140, 255, 107, 0.2);
+  background: linear-gradient(115deg, rgba(14, 38, 34, 0.62), rgba(7, 14, 28, 0.55));
+}
+.coop-kicker {
+  display: block;
+  margin-bottom: 2px;
+  color: #7f99c2;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.14em;
+}
+.coop-lobby-code {
+  color: #b7ff9e;
+  font-family: var(--font-mono);
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  line-height: 1;
+  text-shadow: 0 0 16px rgba(140, 255, 107, 0.4);
+}
+.coop-lobby-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+.coop-badge {
+  padding: 4px 8px;
+  border: 1px solid rgba(126, 170, 255, 0.22);
+  background: rgba(7, 15, 29, 0.65);
+  color: #a9bfe2;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+.coop-badge.public { border-color: rgba(140, 255, 107, 0.35); color: #b7ff9e; }
+.coop-badge.private { border-color: rgba(180, 140, 255, 0.35); color: #d0b8ff; }
+.coop-count {
+  color: #7f97bf;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
+}
+.coop-slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 10px;
+}
+.coop-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  min-height: 54px;
+  padding: 7px 10px 7px 42px;
+  border: 1px solid rgba(126, 170, 255, 0.14);
+  background: rgba(6, 13, 27, 0.6);
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+}
+.coop-slot.filled {
+  border-color: rgba(140, 255, 107, 0.24);
+  background: linear-gradient(135deg, rgba(14, 34, 38, 0.72), rgba(6, 14, 27, 0.7));
+}
+.coop-slot.me {
+  border-color: rgba(61, 245, 255, 0.42);
+  box-shadow: inset 2px 0 0 #3df5ff;
+}
+.coop-slot.empty {
+  align-items: center;
+  justify-content: center;
+  padding: 7px 10px;
+  border-style: dashed;
+  background: rgba(5, 11, 23, 0.3);
+  color: #5e779e;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  text-align: center;
+}
+.coop-slot-num {
+  position: absolute;
+  top: 50%;
+  left: 11px;
+  color: #6c86b0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  transform: translateY(-50%);
+}
+.coop-slot.filled .coop-slot-num { color: #8cff6b; }
+.coop-slot.empty .coop-slot-num { position: static; display: none; }
+.coop-slot strong {
+  overflow: hidden;
+  color: #eff9ff;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.coop-slot em {
+  color: #8ca6ce;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-style: normal;
+  letter-spacing: 0.08em;
+}
+.coop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.coop-actions .btn-lg {
+  flex: 1 1 210px;
+  min-height: 48px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+.coop-actions .btn-ghost,
+.coop-actions .btn-quiet {
+  min-height: 40px;
+  padding: 0 13px;
+  font-size: 10.5px;
+}
+
+/* Open adventures + friends lists */
+.coop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.coop-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 20px 12px;
+  border: 1px dashed rgba(126, 170, 255, 0.16);
+  background: rgba(5, 11, 23, 0.32);
+  color: #7f97bf;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+  line-height: 1.55;
+  text-align: center;
+}
+.coop-empty strong {
+  color: #d7e8ff;
+  font-family: var(--font-display);
+  font-size: 13px;
+  letter-spacing: 0.1em;
+}
+.coop-empty span { max-width: 440px; }
+.coop-empty.small { padding: 12px 10px; font-size: 9px; }
+.coop-empty.small b { color: #b7ff9e; font-weight: 500; }
+.coop-row,
+.coop-request {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid rgba(126, 170, 255, 0.12);
+  background: rgba(7, 14, 29, 0.6);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.coop-row:hover,
+.coop-request:hover {
+  border-color: rgba(126, 170, 255, 0.28);
+  background: rgba(10, 20, 40, 0.78);
+}
+.coop-row-orb {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #5f789f;
+}
+.coop-row-orb.online { background: #8cff6b; box-shadow: 0 0 8px rgba(140, 255, 107, 0.6); }
+.coop-row-orb.busy { background: #3df5ff; box-shadow: 0 0 8px rgba(61, 245, 255, 0.55); }
+.coop-row-orb.warn { background: #ffc83d; box-shadow: 0 0 8px rgba(255, 200, 61, 0.5); }
+.coop-row-orb.public { background: #b48cff; box-shadow: 0 0 8px rgba(180, 140, 255, 0.5); }
+.coop-row-orb.offline { background: #52698f; }
+.coop-row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.coop-row-main strong {
+  overflow: hidden;
+  color: #eef7ff;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.coop-row-main span {
+  overflow: hidden;
+  color: #7f99c2;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  letter-spacing: 0.07em;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.coop-row-main span.status-online { color: #8cff6b; }
+.coop-row-main span.status-busy { color: #74ecff; }
+.coop-tag {
+  flex: none;
+  padding: 4px 6px;
+  border: 1px solid rgba(140, 255, 107, 0.28);
+  color: #a9ff95;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+.coop-request { flex-wrap: wrap; }
+.coop-request.pending { border-style: dashed; opacity: 0.85; }
+.coop-request .coop-row-main { flex-basis: 150px; }
+.coop-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0 6px;
+  color: #ffd98a;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+}
+.coop-subhead span {
+  padding: 2px 6px;
+  background: rgba(255, 200, 61, 0.16);
+  color: #ffd98a;
+  font-weight: 700;
+}
+.coop-invites { min-width: 0; }
+.coop-invites .coop-request.invite {
+  border-color: rgba(140, 255, 107, 0.3);
+  background: linear-gradient(110deg, rgba(15, 42, 36, 0.72), rgba(7, 15, 28, 0.68));
+}
+.coop-add-row {
+  display: flex;
+  gap: 7px;
+  margin-bottom: 7px;
+}
+.coop-add-row input { flex: 1; height: 36px; }
+.coop-add-row .btn {
+  min-height: 36px;
+  padding: 0 13px;
+  font-size: 10.5px;
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+}
+.coop-inline-msg {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border-left: 2px solid #8cff6b;
+  background: rgba(140, 255, 107, 0.07);
+  color: #b9efad;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1.45;
+}
+.coop-inline-msg.error {
+  border-left-color: #ff4d6d;
+  background: rgba(255, 77, 109, 0.08);
+  color: #ff9aac;
+}
+.coop-inline-msg[hidden] { display: none !important; }
+.coop-footnote {
+  margin: 10px 0 0;
+  color: #6c84ad;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 1.5;
+}
+.coop-friends-panel #coop-friends-list { margin-top: 2px; }
+
+/* Live squad roster inside the in-game HUD */
+.coop-roster {
+  position: absolute;
+  top: clamp(98px, 14vh, 124px);
+  left: clamp(16px, 2vw, 30px);
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: min(268px, 30vw);
+  pointer-events: none;
+}
+.coop-roster[hidden] { display: none !important; }
+.coop-roster-row {
+  --slot-color: #3df5ff;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 8px 6px 11px;
+  border: 1px solid rgba(126, 170, 255, 0.14);
+  background: linear-gradient(100deg, rgba(8, 16, 32, 0.82), rgba(5, 11, 23, 0.64));
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
+  backdrop-filter: blur(6px);
+}
+.coop-roster-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: var(--slot-color);
+  box-shadow: 0 0 10px var(--slot-color);
+}
+.coop-roster-row.me { border-color: rgba(126, 170, 255, 0.28); }
+.coop-roster-row.dead { opacity: 0.72; }
+.coop-roster-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.05em;
+}
+.coop-roster-name {
+  overflow: hidden;
+  color: #edf7ff;
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.coop-roster-lv { color: var(--slot-color); white-space: nowrap; }
+.coop-roster-hp {
+  display: block;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  transform: skewX(-14deg);
+  overflow: hidden;
+}
+.coop-roster-hp i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--slot-color), #ffffff);
+  transform-origin: left center;
+}
+.coop-roster-row.dead .coop-roster-hp i { background: #6d7f9f; }
+.coop-roster-state {
+  color: #ff9aac;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+}
+.coop-roster-row.dead .coop-roster-state { color: #ffc83d; }
+
+/* Co-op-only HUD trims */
+body.mode-coop .mission-panel,
+body.mode-coop #mission-ticker,
+body.mode-coop #campaign-panel,
+body.mode-coop .mission-panel,
+body.mode-coop .daily-card { display: none !important; }
+body.mode-coop .boss-bar { border-color: rgba(255, 77, 109, 0.38); }
+
+/* Responsive Squad Hub */
+@media (max-width: 980px) {
+  .coop-layout {
+    grid-template-columns: 1fr;
+  }
+  .coop-side { order: 2; }
+  .coop-main { order: 1; }
+  .coop-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .mode-grid .mode-card.mode-coop {
+    grid-template-columns: 1fr auto;
+    gap: 3px 10px;
+    padding: 9px 11px;
+  }
+  .mode-coop-copy { grid-column: 1; grid-row: 1; }
+  .mode-card.mode-coop .mode-desc { grid-column: 1 / -1; grid-row: 2; white-space: normal; }
+  .mode-card.mode-coop .mode-cta { grid-column: 2; grid-row: 1; }
+  .coop-shell { padding-left: 0; padding-right: 0; }
+  .coop-id-box { width: 100%; justify-content: space-between; }
+  .coop-banner { padding: 10px; }
+  .coop-banner-form { flex-basis: 100%; flex-wrap: wrap; }
+  .coop-banner-form input { flex-basis: 100%; }
+  .coop-banner-form .btn { flex: 1 1 100%; }
+  .coop-panel { padding: 10px 10px 11px; }
+  .coop-slots { grid-template-columns: 1fr; }
+  .coop-hero-actions { flex-direction: column; }
+  .coop-hero-actions .btn { flex: 1 1 auto; width: 100%; }
+  .coop-actions .btn-lg { flex-basis: 100%; }
+  .coop-actions .btn-ghost, .coop-actions .btn-quiet { flex: 1 1 auto; }
+  .coop-join-row { flex-wrap: wrap; }
+  .coop-join-row input { max-width: none; flex-basis: 100%; }
+  .coop-join-row .btn { flex: 1 1 100%; }
+  .coop-roster {
+    top: auto;
+    bottom: 68px;
+    left: 12px;
+    width: min(210px, 52vw);
+    gap: 3px;
+  }
+  .coop-roster-row { padding: 3px 6px 4px 9px; }
+  .coop-roster-name { font-size: 10px; }
+  .coop-roster-top { font-size: 7.5px; }
+  body.compact-ui .coop-roster-row:not(.me):not(.dead) { display: none; }
+}
