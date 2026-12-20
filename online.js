@@ -224,6 +224,7 @@
   window.NeonOnline = {
     init,
     state: snapshot,
+    getClient,
     onChange(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);

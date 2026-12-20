@@ -11,17 +11,17 @@ const TAU = Math.PI * 2;
 const WORLD = { w: 2800, h: 1900 };
 const TICK_HZ = 40;
 const DT = 1 / TICK_HZ;
-const SNAP_EVERY = 2; // 20 snapshots per second
+const SNAP_EVERY = 3; // ~13 snapshots per second; clients interpolate smoothly between them
 const DASH_SPEED = 1720;
 const DASH_TIME = 0.14;
 const HEAL_AMOUNT = 30;
-const MAX_PLAYERS = 4;
+const MAX_PLAYERS = 9; // host + up to 8 friends
 
 // Global difficulty pass: enemies are tougher to kill and level-ups take far longer.
 const ENEMY_HP_SCALE = 1.7;
 const BOSS_HP_SCALE = 1.45;
 
-const SLOT_COLORS = ['#4df5ff', '#ffc83d', '#c29bff', '#9cff7a'];
+const SLOT_COLORS = ['#4df5ff', '#ffc83d', '#c29bff', '#9cff7a', '#ff8a7a', '#ff6bd6', '#7aa7ff', '#ffe066', '#5ff2c8'];
 const BOSS_CYCLE = ['boss', 'colossus', 'hive'];
 const BOSS_WINDUP = { radial: 0.62, fan: 0.42, slam: 0.95, spiral: 0.78 };
 
@@ -1268,7 +1268,7 @@ function r3(v) {
   return Math.round(v * 1000) / 1000;
 }
 
-module.exports = {
+const COOP_SIM_API = {
   CoopSim,
   WORLD,
   MAX_PLAYERS,
@@ -1279,3 +1279,7 @@ module.exports = {
   BOSS_HP_SCALE,
   xpNeeded,
 };
+
+// Shared by Node tests and the browser host (window.NeonCoopSim).
+if (typeof module !== 'undefined' && module.exports) module.exports = COOP_SIM_API;
+if (typeof window !== 'undefined') window.NeonCoopSim = COOP_SIM_API;

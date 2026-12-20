@@ -1,110 +1,77 @@
-/* Neon Purge — live co-op client + Squad Hub
- * Speaks to the Node WebSocket server (server.js): callsign linking, friends by username,
- * invites, open adventures, private party lobbies and realtime co-op snapshots.
- * Loaded before game.js and exposes window.NeonNet + its own Squad Hub DOM bindings.
+/* Neon Purge — Co-op Rooms
+ * Account-based room codes powered by Supabase Realtime (signaling) + WebRTC data channels (gameplay).
+ * No separate server URL, no deployment: create a room, share the 6-character code, friends join with
+ * their own Neon Purge accounts, up to 8 friends (9 pilots total). The host starts the adventure and
+ * runs the authoritative CoopSim in their browser while snapshots travel directly over WebRTC.
  */
 (() => {
   'use strict';
 
-  // Optional: put a deployed server URL here (for example 'wss://neon-purge-coop.onrender.com/ws').
-  // Leave empty for same-origin servers (npm start) or use ?server=wss://... in the page URL.
-  const CONFIGURED_SERVER = '';
-
-  const TOKEN_KEY = 'neonpurge.pilot.token.v1';
-  const NAME_KEY = 'neonpurge.pilot.name.v1';
-  const SERVER_KEY = 'neonpurge.server.v1';
-  const INVITE_TTL = 120000;
+  const MAX_ROOM = 9; // host + up to 8 friends
+  const CODE_LEN = 6;
+  const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const CHANNEL_PREFIX = 'neonpurge-rooms-v2-';
+  const EVT = 'np';
+  const JOIN_TIMEOUT = 7500;
+  const CONNECT_TIMEOUT = 17000;
+  const SLOT_COLORS = ['#3df5ff', '#ffc83d', '#c29bff', '#9cff7a', '#ff8a7a', '#ff6bd6', '#7aa7ff', '#ffe066', '#5ff2c8'];
+  const FRAME_LABELS = { vanguard: 'VANGUARD', striker: 'STRIKER', bulwark: 'JUGGERNAUT' };
+  const ICE_SERVERS = [
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ];
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const pad2 = (n) => String(n).padStart(2, '0');
+  const bridge = () => window.__neonCoopBridge || {};
+  const toast = (kicker, title, detail, accent, duration) => {
+    try { if (bridge().toast) bridge().toast(kicker, title, detail, accent || '#3df5ff', duration || 3000); } catch (err) { /* ignore */ }
+  };
+  const getFrame = () => {
+    try { return (bridge().frame && bridge().frame()) || 'vanguard'; } catch (err) { return 'vanguard'; }
+  };
+  const cleanFrame = (f) => (f === 'striker' || f === 'bulwark' || f === 'vanguard' ? f : 'vanguard');
+  const sanitizeName = (raw) => {
+    const s = String(raw == null ? '' : raw).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 18);
+    return s || 'PILOT';
+  };
+  const normalizeCode = (raw) => String(raw == null ? '' : raw).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LEN);
+  const normalizeInputCode = (raw) => String(raw == null ? '' : raw).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LEN);
 
-  function safeGet(key) { try { return localStorage.getItem(key) || ''; } catch (err) { return ''; } }
-  function safeSet(key, val) { try { localStorage.setItem(key, val); } catch (err) { /* ignore */ } }
-  function safeDel(key) { try { localStorage.removeItem(key); } catch (err) { /* ignore */ } }
-
-  function makeToken() {
-    if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
-    const arr = new Uint8Array(20);
+  function generateCode() {
+    const out = [];
+    const arr = new Uint8Array(CODE_LEN);
     if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(arr);
     else for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 256);
-    return Array.from(arr).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
-  }
-
-  function getToken() {
-    let token = safeGet(TOKEN_KEY);
-    if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) {
-      token = makeToken();
-      safeSet(TOKEN_KEY, token);
-    }
-    return token;
-  }
-
-  function normalizeServerUrl(raw) {
-    let s = String(raw || '').trim();
-    if (!s) return '';
-    if (/^http:\/\//i.test(s)) s = 'ws://' + s.slice(7);
-    else if (/^https:\/\//i.test(s)) s = 'wss://' + s.slice(8);
-    else if (!/^wss?:\/\//i.test(s)) s = (location.protocol === 'https:' ? 'wss://' : 'ws://') + s;
-    try {
-      const u = new URL(s);
-      if (u.protocol !== 'ws:' && u.protocol !== 'wss:') return '';
-      if (!u.pathname || u.pathname === '/') u.pathname = '/ws';
-      return u.toString().replace(/\/$/, '') === u.origin ? u.origin + '/ws' : u.toString();
-    } catch (err) {
-      return '';
-    }
-  }
-
-  function defaultServerUrl() {
-    const fromQuery = new URLSearchParams(location.search).get('server');
-    if (fromQuery) {
-      const n = normalizeServerUrl(fromQuery);
-      if (n) { safeSet(SERVER_KEY, n); return n; }
-    }
-    if (CONFIGURED_SERVER) {
-      const n = normalizeServerUrl(CONFIGURED_SERVER);
-      if (n) return n;
-    }
-    const saved = safeGet(SERVER_KEY);
-    if (saved) {
-      const n = normalizeServerUrl(saved);
-      if (n) return n;
-    }
-    if ((location.protocol === 'http:' || location.protocol === 'https:') && !/\.github\.io$/i.test(location.hostname)) {
-      return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
-    }
-    return '';
+    for (let i = 0; i < CODE_LEN; i++) out.push(CODE_ALPHABET[arr[i] % CODE_ALPHABET.length]);
+    return out.join('');
   }
 
   /* ───────────────────────────── State ───────────────────────────── */
 
   const state = {
-    serverUrl: defaultServerUrl(),
-    serverDraft: '',
-    status: 'offline', // offline | connecting | linking | needs_name | online
+    self: null,            // signed-in account identity {id, name}
+    role: null,            // 'host' | 'client' | null
+    room: null,            // room summary (host: live object; client: copy from host)
+    creating: false,
+    joining: false,
+    joinCode: '',
+    busyStart: false,
     error: '',
-    connecting: false,
-    socketOpen: false,
-    linked: false,
-    self: null,
-    social: { friends: [], incoming: [], outgoing: [] },
-    publicRooms: [],
-    room: null,
-    invites: [],
-    needsName: false,
-    nameDraft: '',
-    nameError: '',
-    claimingName: false,
-    kickedReason: '',
-    opBusy: false,
-    frame: 'vanguard',
+    codeDraft: '',
+    hostName: '',
   };
-  if (state.serverUrl) state.serverDraft = state.serverUrl;
 
-  let ws = null;
-  let ridSeq = 1;
-  const pending = new Map();
+  let channel = null;
+  let channelCode = '';
+  let hostSim = null;
+  let clientHostId = null;
+  let pendingDcRoom = null;
+  let opSeq = 0; // bumped whenever current create/join operation is cancelled or left
+  const peers = new Map(); // remote pilot id -> { id, pc, dc, dcOpen, iceQueue, signalChain, connectTimer, closed, isHostSide }
+  let pendingJoin = null;
+
   const changeListeners = new Set();
   const roomListeners = new Set();
   const snapshotListeners = new Set();
@@ -121,358 +88,902 @@
       try { fn(room); } catch (err) { /* ignore */ }
     }
   }
-  function bridgeToast(kicker, title, detail, accent, duration) {
+  function deliverLocalSnapshot(snap) {
+    for (const fn of snapshotListeners) {
+      try { fn(snap); } catch (err) { /* ignore */ }
+    }
+  }
+  function deliverLocalEvent(msg) {
+    for (const fn of gameEventListeners) {
+      try { fn(msg); } catch (err) { /* ignore */ }
+    }
+  }
+  function emitDisconnect(reason) {
+    for (const fn of disconnectListeners) {
+      try { fn({ reason }); } catch (err) { /* ignore */ }
+    }
+  }
+
+  /* ───────────────────────────── Account identity ───────────────────────────── */
+
+  function readIdentity() {
     try {
-      if (window.__neonCoopBridge && window.__neonCoopBridge.toast) {
-        window.__neonCoopBridge.toast(kicker, title, detail, accent || '#3df5ff', duration || 3000);
+      if (!window.NeonOnline || typeof window.NeonOnline.state !== 'function') return null;
+      const st = window.NeonOnline.state();
+      if (st && st.user && st.profile && st.profile.pilot_name) {
+        return { id: String(st.user.id), name: sanitizeName(st.profile.pilot_name) };
       }
+    } catch (err) { /* ignore */ }
+    return null;
+  }
+
+  function accountNeedsProfile() {
+    try {
+      const st = window.NeonOnline && window.NeonOnline.state ? window.NeonOnline.state() : null;
+      return !!(st && st.user && !st.profile);
+    } catch (err) { return false; }
+  }
+
+  function refreshIdentity() {
+    const next = readIdentity();
+    const prev = state.self;
+    state.self = next;
+    if (prev && next && prev.id === next.id && prev.name === next.name) return false;
+    if ((state.room || state.joining || state.creating) && (!next || !prev || prev.id !== next.id)) {
+      // Account changed or signed out while in a room: leave cleanly.
+      try { leaveRoom(); } catch (err) { /* ignore */ }
+      state.error = '';
+    } else if (!next && (state.room || state.joining || state.creating)) {
+      try { leaveRoom(); } catch (err) { /* ignore */ }
+      state.error = '';
+    }
+    return true;
+  }
+
+  /* ───────────────────────────── Supabase Realtime signaling channel ───────────────────────────── */
+
+  function getRealtimeClient() {
+    try {
+      if (!window.NeonOnline) return null;
+      if (typeof window.NeonOnline.getClient === 'function') return window.NeonOnline.getClient();
+    } catch (err) { /* ignore */ }
+    return null;
+  }
+
+  function removeChannelRef(ch) {
+    if (!ch) return;
+    try {
+      const c = getRealtimeClient();
+      if (c && typeof c.removeChannel === 'function') c.removeChannel(ch);
+      else if (typeof ch.unsubscribe === 'function') ch.unsubscribe();
     } catch (err) { /* ignore */ }
   }
 
-  /* ───────────────────────────── Socket ───────────────────────────── */
-
-  function failPending(message) {
-    for (const [, p] of pending) {
-      clearTimeout(p.timer);
-      p.reject(new Error(message));
-    }
-    pending.clear();
+  function closeChannel() {
+    const ch = channel;
+    channel = null;
+    channelCode = '';
+    removeChannelRef(ch);
   }
 
-  function sendRaw(obj) {
-    if (!ws || ws.readyState !== 1) return false;
-    try { ws.send(JSON.stringify(obj)); return true; } catch (err) { return false; }
-  }
-
-  function request(type, payload, timeout = 8000) {
+  function openChannel(code) {
     return new Promise((resolve, reject) => {
-      if (!ws || ws.readyState !== 1) { reject(new Error('Not connected to the adventure server.')); return; }
-      const rid = ridSeq++;
-      const timer = setTimeout(() => {
-        pending.delete(rid);
-        reject(new Error('The server took too long to respond.'));
-      }, timeout);
-      pending.set(rid, {
-        resolve: (data) => { clearTimeout(timer); resolve(data); },
-        reject: (err) => { clearTimeout(timer); reject(err); },
+      const client = getRealtimeClient();
+      if (!client || typeof client.channel !== 'function') {
+        reject(new Error('Online rooms are unavailable right now. Check your internet connection and refresh the page.'));
+        return;
+      }
+      let ch;
+      try {
+        ch = client.channel(CHANNEL_PREFIX + code, {
+          config: { broadcast: { self: false, ack: false } },
+        });
+      } catch (err) {
+        reject(new Error('Could not open a room connection. Refresh the page and try again.'));
+        return;
+      }
+      channel = ch;
+      channelCode = code;
+      ch.on('broadcast', { event: EVT }, (msg) => {
+        if (channel !== ch) return;
+        if (msg && msg.payload && typeof msg.payload === 'object') onChannelPayload(msg.payload);
       });
-      sendRaw(Object.assign({ t: type, rid }, payload || {}));
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        if (channel === ch) { channel = null; channelCode = ''; }
+        try { client.removeChannel(ch); } catch (err) { /* ignore */ }
+        reject(new Error('The room service took too long to answer. Check your connection and try again.'));
+      }, 9000);
+      try {
+        ch.subscribe((status) => {
+          if (settled) return;
+          if (status === 'SUBSCRIBED') {
+            settled = true;
+            clearTimeout(timer);
+            resolve(ch);
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            settled = true;
+            clearTimeout(timer);
+            if (channel === ch) { channel = null; channelCode = ''; }
+            try { client.removeChannel(ch); } catch (err) { /* ignore */ }
+            reject(new Error('Could not connect to the room service. Check your connection and try again.'));
+          }
+        });
+      } catch (err) {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          if (channel === ch) { channel = null; channelCode = ''; }
+          reject(new Error('Could not connect to the room service.'));
+        }
+      }
     });
   }
 
-  function resetConnectionState(message, wasLinked) {
-    failPending(message || 'Connection lost.');
-    state.connecting = false;
-    state.socketOpen = false;
-    state.linked = false;
-    state.status = 'offline';
-    state.self = null;
-    state.social = { friends: [], incoming: [], outgoing: [] };
-    state.publicRooms = [];
-    state.room = null;
-    state.claimingName = false;
-    state.needsName = false;
-    if (message) state.error = message;
-    notify();
-    if (wasLinked) {
-      for (const fn of disconnectListeners) {
-        try { fn({ reason: state.kickedReason || 'disconnected' }); } catch (err) { /* ignore */ }
-      }
-    }
-  }
-
-  function connect() {
-    if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
-    const url = normalizeServerUrl(state.serverUrl);
-    if (!url) {
-      state.status = 'offline';
-      state.error = 'No adventure server is configured yet. Enter a server address below.';
-      notify();
-      return;
-    }
-    state.serverUrl = url;
-    state.serverDraft = url;
-    safeSet(SERVER_KEY, url);
-    state.status = 'connecting';
-    state.error = '';
-    state.connecting = true;
-    state.kickedReason = '';
-    notify();
-
-    let sock;
+  function sendChannel(payload) {
+    if (!channel) return Promise.resolve('closed');
     try {
-      sock = new WebSocket(url);
+      return channel.send({ type: 'broadcast', event: EVT, payload }).catch(() => {});
     } catch (err) {
-      state.connecting = false;
-      state.status = 'offline';
-      state.error = `That server address is not valid: ${url}`;
-      notify();
-      return;
+      return Promise.resolve('error');
     }
-    ws = sock;
+  }
 
-    const connectTimer = window.setTimeout(() => {
-      if (ws === sock && sock.readyState === 0) {
-        state.error = `The server at ${url} did not answer. Check that it is online and reachable.`;
-        try { sock.close(); } catch (err) { /* ignore */ }
-      }
-    }, 7000);
+  function onChannelPayload(p) {
+    if (!p || typeof p !== 'object') return;
+    if (!channelCode || p.code !== channelCode) return;
+    if (state.role === 'host') { handleHostPayload(p); return; }
+    handleClientPayload(p);
+  }
 
-    sock.onopen = () => {
-      window.clearTimeout(connectTimer);
-      if (ws !== sock) return;
-      state.connecting = false;
-      state.socketOpen = true;
-      state.status = 'linking';
-      const savedName = safeGet(NAME_KEY);
-      const hello = { t: 'hello', token: getToken() };
-      if (savedName) hello.name = savedName;
-      sock.send(JSON.stringify(hello));
-      notify();
+  /* ───────────────────────────── WebRTC data channel helpers ───────────────────────────── */
+
+  function hasWebRTC() {
+    return typeof window.RTCPeerConnection === 'function';
+  }
+
+  function newPeer(id, isHostSide) {
+    closePeer(id);
+    const peer = {
+      id, pc: null, dc: null, dcOpen: false, iceQueue: [], signalChain: Promise.resolve(),
+      connectTimer: 0, closed: false, isHostSide: !!isHostSide,
     };
+    peers.set(id, peer);
+    return peer;
+  }
 
-    sock.onmessage = (ev) => {
-      if (ws !== sock) return;
+  function closePeer(id, onlyPeer) {
+    const peer = onlyPeer || peers.get(id);
+    if (!peer) return;
+    peer.closed = true;
+    if (!onlyPeer) peers.delete(id);
+    clearTimeout(peer.connectTimer);
+    try { if (peer.dc) peer.dc.close(); } catch (err) { /* ignore */ }
+    try { if (peer.pc) peer.pc.close(); } catch (err) { /* ignore */ }
+  }
+
+  function closeAllPeers() {
+    for (const id of [...peers.keys()]) closePeer(id);
+    peers.clear();
+  }
+
+  function safeSend(peer, obj) {
+    if (!peer || !peer.dc || peer.dc.readyState !== 'open') return false;
+    try { peer.dc.send(typeof obj === 'string' ? obj : JSON.stringify(obj)); return true; } catch (err) { return false; }
+  }
+
+  function broadcastPeers(obj, exceptId) {
+    for (const [id, peer] of peers) {
+      if (id !== exceptId && peer.dcOpen) safeSend(peer, obj);
+    }
+  }
+
+  function attachDc(peer, dc) {
+    peer.dc = dc;
+    dc.onopen = () => {
+      if (peer.closed) return;
+      peer.dcOpen = true;
+      clearTimeout(peer.connectTimer);
+      onPeerOpen(peer);
+    };
+    dc.onmessage = (ev) => {
+      if (peer.closed) return;
       let msg;
-      try { msg = JSON.parse(ev.data); } catch (err) { return; }
-      if (msg && typeof msg === 'object') onMessage(msg);
+      try { msg = JSON.parse(String(ev.data)); } catch (err) { return; }
+      if (msg && typeof msg === 'object') onPeerMessage(peer, msg);
     };
-
-    sock.onerror = () => {
-      if (ws !== sock) return;
-      if (!state.error) state.error = `Could not reach the adventure server at ${url}.`;
+    dc.onclose = () => {
+      if (peer.closed) return;
+      onPeerClosed(peer);
     };
-
-    sock.onclose = () => {
-      window.clearTimeout(connectTimer);
-      if (ws !== sock) return;
-      ws = null;
-      const wasLinked = state.linked;
-      let message = state.error;
-      if (state.kickedReason === 'session_replaced') message = 'Your pilot linked from another tab or device, so this tab was disconnected.';
-      else if (!message) message = wasLinked ? 'Disconnected from the adventure server. Reconnect below.' : `Could not reach the adventure server at ${url}.`;
-      resetConnectionState(message, wasLinked);
-    };
+    dc.onerror = () => {};
   }
 
-  function onMessage(msg) {
-    switch (msg.t) {
-      case 'server_ready':
-        return;
-      case 'hello_ok': {
-        state.linked = true;
-        state.socketOpen = true;
-        state.status = 'online';
-        state.self = msg.self || null;
-        state.social = msg.social || { friends: [], incoming: [], outgoing: [] };
-        state.publicRooms = Array.isArray(msg.publicRooms) ? msg.publicRooms : [];
-        state.room = msg.room || null;
-        state.needsName = false;
-        state.nameError = '';
-        state.claimingName = false;
-        state.error = '';
-        if (msg.self && msg.self.name) {
-          safeSet(NAME_KEY, msg.self.name);
-          state.nameDraft = msg.self.name;
-        }
-        notify();
-        if (state.room) emitRoom(state.room);
-        return;
-      }
-      case 'hello_err': {
-        state.socketOpen = true;
-        state.linked = false;
-        state.claimingName = false;
-        state.status = 'needs_name';
-        state.needsName = true;
-        state.nameError = msg.code === 'needs_name' ? '' : (msg.message || 'Choose a pilot callsign.');
-        state.error = '';
-        if (msg.code === 'name_taken') safeDel(NAME_KEY);
-        if (!state.nameDraft) {
-          const profile = window.NeonOnline && window.NeonOnline.state ? window.NeonOnline.state().profile : null;
-          state.nameDraft = safeGet(NAME_KEY) || (profile && profile.pilot_name) || '';
-        }
-        notify();
-        return;
-      }
-      case 'social':
-        state.social = msg.social || { friends: [], incoming: [], outgoing: [] };
-        notify();
-        return;
-      case 'public_rooms':
-        state.publicRooms = Array.isArray(msg.rooms) ? msg.rooms : [];
-        notify();
-        return;
-      case 'room': {
-        const prev = state.room;
-        state.room = msg.room || null;
-        if (state.room && (!prev || prev.code !== state.room.code)) {
-          state.invites = state.invites.filter((inv) => inv.room.code !== state.room.code);
-        }
-        notify();
-        emitRoom(state.room);
-        return;
-      }
-      case 'snap':
-        for (const fn of snapshotListeners) {
-          try { fn(msg.snap); } catch (err) { /* ignore */ }
-        }
-        return;
-      case 'coop_levelup':
-      case 'coop_levelup_done':
-      case 'coop_result':
-        for (const fn of gameEventListeners) {
-          try { fn(msg); } catch (err) { /* ignore */ }
-        }
-        return;
-      case 'notice':
-        handleNotice(msg);
-        return;
-      case 'reply': {
-        const p = pending.get(msg.rid);
-        if (p) {
-          pending.delete(msg.rid);
-          if (msg.ok) p.resolve(msg.data);
-          else p.reject(new Error(msg.error || 'Request failed.'));
-        }
-        return;
-      }
-      case 'kicked': {
-        state.kickedReason = msg.reason || 'kicked';
-        state.error = 'Your pilot linked from another tab or device, so this tab was disconnected.';
-        return;
-      }
-      case 'error': {
-        bridgeToast('SERVER', 'Something went wrong', msg.message || 'Try again.', '#ff4d6d', 3200);
-        return;
-      }
-      default:
-        return;
+  function flushIce(peer) {
+    const q = peer.iceQueue;
+    peer.iceQueue = [];
+    for (const cand of q) {
+      try { peer.pc.addIceCandidate(cand).catch(() => {}); } catch (err) { /* ignore */ }
     }
   }
 
-  function handleNotice(msg) {
-    if (msg.kind === 'friend_request' && msg.from) {
-      bridgeToast('FRIEND REQUEST', `${msg.from.name} wants to squad up`, 'Open Co-op Adventures → Friends to accept.', '#ffc83d', 3600);
-      return;
+  async function handlePeerSignal(peer, p) {
+    if (!peer || peer.closed || !peer.pc) return;
+    const pc = peer.pc;
+    try {
+      if (p.type === 'offer') {
+        if (peer.isHostSide) return;
+        await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
+        flushIce(peer);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        if (peer.closed) return;
+        sendChannel({ k: 'webrtc', code: channelCode, to: peer.id, from: state.self.id, type: 'answer', sdp: pc.localDescription });
+      } else if (p.type === 'answer') {
+        if (!peer.isHostSide) return;
+        await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
+        flushIce(peer);
+      } else if (p.type === 'ice') {
+        if (!p.candidate) return;
+        if (pc.remoteDescription && pc.remoteDescription.type) {
+          try { await pc.addIceCandidate(p.candidate); } catch (err) { /* ignore */ }
+        } else {
+          peer.iceQueue.push(p.candidate);
+        }
+      }
+    } catch (err) {
+      /* Signaling can fail if a peer vanishes mid-handshake; timeouts clean up. */
     }
-    if (msg.kind === 'friend_accepted' && msg.from) {
-      setFriendMsg(`You and ${msg.from.name} are now friends.`, false);
-      bridgeToast('FRIEND ADDED', `You and ${msg.from.name} are now friends`, 'Invite them to a squad from the Friends list.', '#8cff6b', 3600);
-      return;
-    }
-    if (msg.kind === 'invite' && msg.from && msg.room) {
-      const id = `${msg.room.code}:${msg.from.id}:${Date.now()}`;
-      state.invites = state.invites.filter((inv) => !(inv.room.code === msg.room.code && inv.from.id === msg.from.id));
-      state.invites.push({ id, from: msg.from, room: msg.room, at: Date.now() });
-      pruneInvites();
-      bridgeToast('SQUAD INVITE', `${msg.from.name} invited you to their squad`, `Open Co-op Adventures to join squad ${msg.room.code}.`, '#8cff6b', 3800);
+  }
+
+  function createClientPc(peer) {
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    peer.pc = pc;
+    pc.ondatachannel = (ev) => {
+      if (peer.closed) return;
+      attachDc(peer, ev.channel);
+    };
+    pc.onicecandidate = (ev) => {
+      if (peer.closed) return;
+      const cand = ev.candidate && (ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate);
+      if (cand) sendChannel({ k: 'webrtc', code: channelCode, to: peer.id, from: state.self.id, type: 'ice', candidate: cand });
+    };
+    pc.onconnectionstatechange = () => {
+      if (peer.closed) return;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        if (state.role === 'client' && clientHostId === peer.id) handleHostLost('Connection to the room host was lost.');
+      }
+    };
+  }
+
+  function ensureClientPeer(hostId) {
+    let peer = peers.get(hostId);
+    if (peer) return peer;
+    peer = newPeer(hostId, false);
+    createClientPc(peer);
+    return peer;
+  }
+
+  /* ───────────────────────────── Room summaries ───────────────────────────── */
+
+  function publicRoom() {
+    const r = state.room;
+    if (!r) return null;
+    return {
+      code: r.code, hostId: r.hostId, state: r.state, max: r.max || MAX_ROOM,
+      members: r.members.map((m) => ({
+        id: m.id, name: m.name, slot: m.slot, frame: m.frame,
+        isHost: !!m.isHost, connected: !!m.connected,
+      })),
+    };
+  }
+
+  function normalizeRoom(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const members = Array.isArray(raw.members) ? raw.members.map((m, i) => ({
+      id: String(m && m.id || ''), name: sanitizeName(m && m.name),
+      slot: Number.isInteger(m && m.slot) ? m.slot : i, frame: cleanFrame(m && m.frame),
+      isHost: !!(m && m.isHost), connected: !!(m && m.connected),
+    })).filter((m) => m.id).sort((a, b) => a.slot - b.slot) : [];
+    return {
+      code: normalizeCode(raw.code), hostId: String(raw.hostId || ''), state: (raw.state === 'playing' || raw.state === 'ended') ? raw.state : 'lobby',
+      max: Math.max(2, Math.min(MAX_ROOM, Number(raw.max) || MAX_ROOM)), members,
+    };
+  }
+
+  function freeSlot(room) {
+    const used = new Set(room.members.map((m) => m.slot));
+    for (let i = 0; i < MAX_ROOM; i++) if (!used.has(i)) return i;
+    return -1;
+  }
+
+  function broadcastRoomToPeers() {
+    const room = publicRoom();
+    if (room) broadcastPeers({ t: 'room', room });
+  }
+
+  /* ───────────────────────────── Host flow ───────────────────────────── */
+
+  async function createRoom() {
+    if (!refreshIdentity() && !state.self) { /* fallthrough */ }
+    if (!state.self) {
+      state.error = 'Sign in to your Neon Purge account first.';
       notify();
+      throw new Error(state.error);
     }
-  }
-
-  function pruneInvites() {
-    const now = Date.now();
-    state.invites = state.invites.filter((inv) => now - inv.at < INVITE_TTL);
-  }
-
-  /* ───────────────────────────── Public API ───────────────────────────── */
-
-  function saveNameDraft(val) { state.nameDraft = String(val || '').slice(0, 18); }
-  function saveServerDraft(val) { state.serverDraft = String(val || ''); }
-
-  function setServerAndConnect(raw) {
-    const url = normalizeServerUrl(raw || state.serverDraft);
-    if (!url) {
-      state.status = 'offline';
-      state.error = 'Enter a valid server address, like ws://localhost:8080/ws or wss://your-server.onrender.com/ws.';
+    if (state.creating || state.joining) throw new Error('Already opening a room.');
+    if (!hasWebRTC()) {
+      state.error = 'This browser cannot host rooms. Use Chrome, Edge, Firefox or Safari.';
       notify();
-      return;
+      throw new Error(state.error);
     }
-    state.serverUrl = url;
-    state.serverDraft = url;
+    if (state.room) { try { await leaveRoom(); } catch (err) { /* ignore */ } }
+    state.creating = true;
     state.error = '';
-    safeSet(SERVER_KEY, url);
-    if (ws) {
-      const old = ws;
-      ws = null;
-      try { old.close(); } catch (err) { /* ignore */ }
-      resetConnectionState('', false);
-    }
     notify();
-    connect();
+    const code = generateCode();
+    const seq = ++opSeq;
+    try {
+      closeAllPeers();
+      closeChannel();
+      await openChannel(code);
+      if (seq !== opSeq) return null; // cancelled while opening the room channel
+      const self = state.self;
+      const hostMember = { id: self.id, name: self.name, slot: 0, frame: cleanFrame(getFrame()), isHost: true, connected: true };
+      state.room = { code, hostId: self.id, state: 'lobby', max: MAX_ROOM, members: [hostMember], createdAt: Date.now() };
+      state.role = 'host';
+      state.hostName = self.name;
+      state.creating = false;
+      state.error = '';
+      state.codeDraft = '';
+      hostSim = null;
+      notify();
+      return publicRoom();
+    } catch (err) {
+      if (seq !== opSeq) return null;
+      state.creating = false;
+      state.role = null;
+      state.room = null;
+      closeAllPeers();
+      closeChannel();
+      const msg = (err && err.message) || 'Could not create a room. Check your connection and try again.';
+      state.error = msg;
+      notify();
+      throw new Error(msg);
+    }
   }
 
-  function claimName(raw) {
-    const name = String(raw || state.nameDraft || '').trim().replace(/\s+/g, ' ').slice(0, 18);
-    state.nameDraft = name;
-    if (!state.socketOpen || !ws || ws.readyState !== 1) {
-      state.nameError = 'Not connected to the server yet. Reconnect below.';
+  function handleHostPayload(p) {
+    if (state.role !== 'host' || !state.room || !state.self) return;
+    const hostId = state.self.id;
+    if (p.k === 'join_req') {
+      const from = typeof p.from === 'string' ? p.from : '';
+      if (!from || from === hostId) return;
+      if (state.room.state !== 'lobby') {
+        sendChannel({ k: 'denied', code: channelCode, to: from, reason: state.room.state === 'ended' ? 'That room has ended.' : 'That room has already started the game.' });
+        return;
+      }
+      const existing = state.room.members.find((m) => m.id === from);
+      if (existing) {
+        sendChannel({ k: 'welcome', code: channelCode, to: from, from: hostId, room: publicRoom(), hostName: state.self.name });
+        const ep = peers.get(from);
+        if (!ep || !ep.pc || ep.closed || ['failed', 'closed', 'disconnected'].includes(ep.pc.connectionState)) {
+          startHostPeer(existing);
+        }
+        return;
+      }
+      if (state.room.members.length >= MAX_ROOM) {
+        sendChannel({ k: 'denied', code: channelCode, to: from, reason: `That room is full — the host plus ${MAX_ROOM - 1} friends is the maximum.` });
+        return;
+      }
+      const slot = freeSlot(state.room);
+      if (slot < 0) {
+        sendChannel({ k: 'denied', code: channelCode, to: from, reason: 'That room is full.' });
+        return;
+      }
+      const member = { id: from, name: sanitizeName(p.name), slot, frame: cleanFrame(p.frame), isHost: false, connected: false };
+      state.room.members.push(member);
+      state.room.members.sort((a, b) => a.slot - b.slot);
+      sendChannel({ k: 'welcome', code: channelCode, to: from, from: hostId, room: publicRoom(), hostName: state.self.name });
+      startHostPeer(member);
       notify();
       return;
     }
-    state.claimingName = true;
-    state.nameError = '';
+    if (p.k === 'webrtc') {
+      if (p.to !== hostId) return;
+      const peer = peers.get(p.from);
+      if (!peer) return;
+      peer.signalChain = peer.signalChain.then(() => handlePeerSignal(peer, p)).catch(() => {});
+      return;
+    }
+    if (p.k === 'bye') {
+      if (p.to && p.to !== hostId) return;
+      if (p.from && p.from !== hostId) removeMember(p.from, { silent: true });
+    }
+  }
+
+  function startHostPeer(member) {
+    closePeer(member.id);
+    const peer = newPeer(member.id, true);
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    peer.pc = pc;
+    let dc;
+    try {
+      dc = pc.createDataChannel('game', { ordered: true });
+    } catch (err) {
+      removeMember(member.id, { reason: 'unavailable' });
+      return;
+    }
+    attachDc(peer, dc);
+    pc.onicecandidate = (ev) => {
+      if (peer.closed) return;
+      const cand = ev.candidate && (ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate);
+      if (cand) sendChannel({ k: 'webrtc', code: channelCode, to: member.id, from: state.self.id, type: 'ice', candidate: cand });
+    };
+    pc.onconnectionstatechange = () => {
+      if (peer.closed) return;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        if (state.role === 'host' && peers.get(member.id) === peer) removeMember(member.id, { silent: true });
+      }
+    };
+    (async () => {
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        if (peer.closed || state.role !== 'host') return;
+        sendChannel({ k: 'webrtc', code: channelCode, to: member.id, from: state.self.id, type: 'offer', sdp: pc.localDescription });
+      } catch (err) { /* timeout cleans up */ }
+    })();
+    peer.connectTimer = setTimeout(() => {
+      const current = peers.get(member.id);
+      if (current === peer && !peer.dcOpen) {
+        removeMember(member.id, {
+          silent: true,
+          notifyReason: 'Could not connect directly to the host. Check your connection and ask the host to open a new room.',
+        });
+      }
+    }, CONNECT_TIMEOUT);
+  }
+
+  function removeMember(id, opts = {}) {
+    if (state.role !== 'host' || !state.room) return;
+    const member = state.room.members.find((m) => m.id === id);
+    if (!member || member.isHost) return;
+    const peer = peers.get(id);
+    if (opts.kick) {
+      if (peer && peer.dcOpen) safeSend(peer, { t: 'kicked', reason: 'The host removed you from the room.' });
+      else sendChannel({ k: 'denied', code: channelCode, to: id, reason: 'The host removed you from the room.' });
+    } else if (opts.notifyReason) {
+      sendChannel({ k: 'denied', code: channelCode, to: id, reason: opts.notifyReason });
+    }
+    state.room.members = state.room.members.filter((m) => m.id !== id);
+    if (peer) closePeer(id);
+    if (hostSim && state.room.state === 'playing') {
+      try { hostSim.removePlayer(id); } catch (err) { /* ignore */ }
+    }
+    if (state.room.state !== 'ended') broadcastRoomToPeers();
     notify();
-    sendRaw({ t: 'hello', token: getToken(), name });
   }
 
-  function openHub() {
-    pruneInvites();
-    state.frame = (window.__neonCoopBridge && window.__neonCoopBridge.frame) ? window.__neonCoopBridge.frame() : 'vanguard';
-    // Do not auto-reconnect after being replaced by another tab, or the two tabs would fight over the pilot.
-    if (state.status === 'offline' && state.serverUrl && !state.connecting && state.kickedReason !== 'session_replaced') connect();
-    notify();
+  function kickMember(id) {
+    if (state.role !== 'host' || !state.room || state.room.state !== 'lobby') return;
+    removeMember(id, { kick: true });
   }
 
-  function hideHub() { /* connection intentionally stays warm for friend invites */ }
-
-  async function quickPlay() {
-    state.frame = (window.__neonCoopBridge && window.__neonCoopBridge.frame) ? window.__neonCoopBridge.frame() : 'vanguard';
-    const res = await request('quick_play', { frame: state.frame });
-    return res;
-  }
-  async function createParty(isPublic = false) {
-    state.frame = (window.__neonCoopBridge && window.__neonCoopBridge.frame) ? window.__neonCoopBridge.frame() : 'vanguard';
-    return request('party_create', { isPublic: !!isPublic, frame: state.frame });
-  }
-  async function joinRoom(code, frame) {
-    const f = frame || ((window.__neonCoopBridge && window.__neonCoopBridge.frame) ? window.__neonCoopBridge.frame() : 'vanguard');
-    return request('party_join', { code: String(code || '').toUpperCase(), frame: f });
-  }
-  async function leaveRoom() { return request('party_leave', {}); }
-  async function setPublic(v) { return request('party_set_public', { isPublic: !!v }); }
-  async function startParty() {
-    state.frame = (window.__neonCoopBridge && window.__neonCoopBridge.frame) ? window.__neonCoopBridge.frame() : 'vanguard';
-    return request('party_start', { frame: state.frame });
-  }
-  async function inviteFriend(friendId) {
-    state.frame = (window.__neonCoopBridge && window.__neonCoopBridge.frame) ? window.__neonCoopBridge.frame() : 'vanguard';
-    return request('party_invite', { friendId, frame: state.frame });
-  }
-  async function requestFriend(name) { return request('friend_request', { name }); }
-  async function respondFriend(id, accept) { return request('friend_respond', { id, accept: !!accept }); }
-  async function removeFriend(id) { return request('friend_remove', { id }); }
-  async function cancelFriend(id) { return request('friend_cancel', { id }); }
-  async function refreshPublic() { return request('party_refresh', {}); }
-  async function chooseUpgrade(upgradeId) { return request('coop_choose', { upgradeId }); }
-  function sendInput(input) {
-    if (!ws || ws.readyState !== 1) return;
-    sendRaw({
-      t: 'coop_input',
-      mx: input.mx, my: input.my, aim: input.aim, fire: !!input.fire, dash: !!input.dash,
+  function startRoom() {
+    if (state.role !== 'host' || !state.room || state.room.state !== 'lobby') {
+      return Promise.reject(new Error('Only the room host can start the game.'));
+    }
+    if (state.busyStart) return Promise.reject(new Error('Starting…'));
+    const guests = state.room.members.filter((m) => !m.isHost);
+    if (guests.length < 1) {
+      state.error = 'Wait for at least one friend to join with your room code before starting.';
+      notify();
+      return Promise.reject(new Error(state.error));
+    }
+    const notReady = guests.filter((m) => !m.connected || !peers.get(m.id) || !peers.get(m.id).dcOpen);
+    if (notReady.length) {
+      state.error = `Still connecting: ${notReady.map((m) => m.name).join(', ')}. Wait a moment or remove them from the room.`;
+      notify();
+      return Promise.reject(new Error(state.error));
+    }
+    const Sim = window.NeonCoopSim;
+    if (!Sim || typeof Sim.CoopSim !== 'function') {
+      state.error = 'The co-op game engine did not load. Refresh the page and try again.';
+      notify();
+      return Promise.reject(new Error(state.error));
+    }
+    state.busyStart = true;
+    state.error = '';
+    const code = state.room.code;
+    state.room.state = 'playing';
+    const playingRoom = publicRoom();
+    // Tell all connected friends to drop into the arena before the first snapshot arrives.
+    broadcastPeers({ t: 'start', room: playingRoom });
+    hostSim = new Sim.CoopSim({ code }, {
+      onSnapshot(snap) {
+        deliverLocalSnapshot(snap);
+        // Serialize once per tick and fan out the raw frame to every connected friend.
+        let raw = null;
+        for (const [, peer] of peers) {
+          if (!peer.dcOpen) continue;
+          if (raw == null) raw = JSON.stringify({ t: 's', s: snap });
+          safeSend(peer, raw);
+        }
+      },
+      onResult(result) {
+        if (state.room) state.room.state = 'ended';
+        deliverLocalEvent({ t: 'coop_result', result });
+        for (const [, peer] of peers) if (peer.dcOpen) safeSend(peer, { t: 'r', r: result });
+        state.busyStart = false;
+        notify();
+      },
+      sendLevelUp(pilotId, payload) {
+        if (pilotId === state.self.id) {
+          deliverLocalEvent(Object.assign({ t: 'coop_levelup' }, payload));
+        } else {
+          const peer = peers.get(pilotId);
+          if (peer && peer.dcOpen) safeSend(peer, Object.assign({ t: 'lu' }, payload));
+        }
+      },
+      sendLevelUpDone(pilotId) {
+        if (pilotId === state.self.id) deliverLocalEvent({ t: 'coop_levelup_done' });
+        else {
+          const peer = peers.get(pilotId);
+          if (peer && peer.dcOpen) safeSend(peer, { t: 'ld' });
+        }
+      },
+      onEmpty() { /* host controls the room lifecycle */ },
     });
+    for (const m of state.room.members) {
+      hostSim.addPlayer({ id: m.id, name: m.name, frame: m.frame, slot: m.slot });
+    }
+    state.busyStart = false;
+    emitRoom(playingRoom);
+    notify();
+    hostSim.start();
+    return Promise.resolve({ room: playingRoom });
   }
+
+  /* ───────────────────────────── Client flow ───────────────────────────── */
+
+  function joinRoom(rawCode) {
+    const code = normalizeInputCode(rawCode);
+    if (state.creating || state.joining) return Promise.reject(new Error('Already opening a room.'));
+    if (!state.self) {
+      state.error = 'Sign in to your Neon Purge account first.';
+      notify();
+      return Promise.reject(new Error(state.error));
+    }
+    if (!/^[A-Z0-9]{6}$/.test(code)) {
+      state.error = 'Enter the 6-character room code your friend sent you.';
+      notify();
+      return Promise.reject(new Error(state.error));
+    }
+    if (!hasWebRTC()) {
+      state.error = 'This browser cannot join rooms. Use Chrome, Edge, Firefox or Safari.';
+      notify();
+      return Promise.reject(new Error(state.error));
+    }
+    if (state.room) {
+      // Should not be reachable from the UI, but leave an old lobby cleanly before trying another room.
+      try { leaveRoom(); } catch (err) { /* ignore */ }
+    }
+    state.codeDraft = code;
+    state.error = '';
+    state.joining = true;
+    state.joinCode = code;
+    const pending = { resolve: null, reject: null, retryTimer: 0, timeoutTimer: 0, done: false };
+    const promise = new Promise((resolve, reject) => { pending.resolve = resolve; pending.reject = reject; });
+    pendingJoin = pending;
+    notify();
+    (async () => {
+      try {
+        await openChannel(code);
+      } catch (err) {
+        if (pendingJoin === pending) finishJoinError(pending, (err && err.message) || 'Could not reach the room service. Check your connection and try again.');
+        return;
+      }
+      if (pendingJoin !== pending || !state.joining) return;
+      const sendReq = () => {
+        if (pendingJoin !== pending || pending.done || !state.self) return;
+        sendChannel({ k: 'join_req', code, from: state.self.id, name: state.self.name, frame: cleanFrame(getFrame()) });
+      };
+      pending.retryTimer = setInterval(sendReq, 1300);
+      sendReq();
+      pending.timeoutTimer = setTimeout(() => {
+        if (pendingJoin === pending && state.joining) {
+          finishJoinError(pending, `No room found with code ${code}. Check the code, make sure the host is in the room, and try again.`);
+        }
+      }, JOIN_TIMEOUT);
+    })();
+    return promise;
+  }
+
+  function finishJoinError(pending, message) {
+    if (!pending || pending.done) return;
+    pending.done = true;
+    clearInterval(pending.retryTimer);
+    clearTimeout(pending.timeoutTimer);
+    if (pendingJoin === pending) pendingJoin = null;
+    state.joining = false;
+    state.joinCode = '';
+    state.role = null;
+    state.room = null;
+    pendingDcRoom = null;
+    closeAllPeers();
+    closeChannel();
+    state.error = message;
+    notify();
+    try { pending.reject(new Error(message)); } catch (err) { /* ignore */ }
+  }
+
+  function acceptWelcome(p) {
+    const pending = pendingJoin;
+    if (pending && !pending.done) {
+      pending.done = true;
+      clearInterval(pending.retryTimer);
+      clearTimeout(pending.timeoutTimer);
+      if (pendingJoin === pending) pendingJoin = null;
+    }
+    state.joining = false;
+    state.joinCode = '';
+    state.role = 'client';
+    state.room = normalizeRoom(p.room);
+    if (!state.room) {
+      state.role = null; state.room = null;
+      state.error = 'The room sent an invalid reply. Ask the host to try again.';
+      notify();
+      if (pending) { try { pending.reject(new Error(state.error)); } catch (err) { /* ignore */ } }
+      return;
+    }
+    if (pendingDcRoom && pendingDcRoom.code === state.room.code) {
+      state.room = pendingDcRoom;
+      pendingDcRoom = null;
+    }
+    clientHostId = p.from;
+    const hostMember = state.room.members.find((m) => m.id === p.from) || state.room.members.find((m) => m.isHost);
+    state.hostName = sanitizeName(p.hostName || (hostMember && hostMember.name) || 'HOST');
+    state.error = '';
+    const peer = ensureClientPeer(clientHostId);
+    if (!peer.dcOpen && !peer.connectTimer) {
+      peer.connectTimer = setTimeout(() => {
+        if (state.role === 'client' && clientHostId === peer.id && !peer.dcOpen) {
+          handleHostLost('Could not connect directly to the host. Try a different network or ask the host to create a new room.');
+        }
+      }, CONNECT_TIMEOUT);
+    }
+    notify();
+    if (pending) { try { pending.resolve(state.room); } catch (err) { /* ignore */ } }
+  }
+
+  function handleClientPayload(p) {
+    if (!state.self) return;
+    if (p.k === 'welcome') {
+      if (p.to !== state.self.id) return;
+      if (state.role === 'client' && state.room && state.room.code === channelCode) return; // duplicate welcome
+      if (!state.joining || state.joinCode !== channelCode) return;
+      acceptWelcome(p);
+      return;
+    }
+    if (p.k === 'denied') {
+      if (p.to !== state.self.id) return;
+      if (state.joining && pendingJoin) { finishJoinError(pendingJoin, p.reason || 'Could not join that room.'); return; }
+      if (state.role === 'client' && state.room && state.room.code === channelCode) handleHostLost(p.reason || 'The host closed the room.');
+      return;
+    }
+    if (p.k === 'webrtc') {
+      if (p.to !== state.self.id) return;
+      const inJoin = state.joining && state.joinCode === channelCode;
+      const inRoom = state.role === 'client' && state.room && state.room.code === channelCode;
+      if (!inJoin && !inRoom) return;
+      const peer = ensureClientPeer(p.from);
+      peer.signalChain = peer.signalChain.then(() => handlePeerSignal(peer, p)).catch(() => {});
+      return;
+    }
+    if (p.k === 'closed') {
+      if (state.role === 'client' && state.room && state.room.code === channelCode) handleHostLost(p.reason || 'The host closed the room.');
+    }
+  }
+
+  function onPeerOpen(peer) {
+    clearTimeout(peer.connectTimer);
+    if (state.role === 'host') {
+      safeSend(peer, { t: 'room', room: publicRoom() });
+    } else if (state.role === 'client') {
+      const self = state.self;
+      if (self) safeSend(peer, { t: 'hi', id: self.id, name: self.name });
+    }
+  }
+
+  function onPeerClosed(peer) {
+    if (state.role === 'host') {
+      if (state.room && state.room.members.some((m) => m.id === peer.id)) removeMember(peer.id, { silent: true });
+    } else if (state.role === 'client' && clientHostId === peer.id) {
+      handleHostLost('The host closed the room.');
+    }
+  }
+
+  function onPeerMessage(peer, msg) {
+    if (state.role === 'host') {
+      if (!state.room) return;
+      const member = state.room.members.find((m) => m.id === peer.id);
+      if (!member) { closePeer(peer.id); return; }
+      if (msg.t === 'hi') {
+        if (!member.connected) {
+          member.connected = true;
+          notify();
+          broadcastRoomToPeers();
+        } else {
+          safeSend(peer, { t: 'room', room: publicRoom() });
+        }
+        return;
+      }
+      if (msg.t === 'i') {
+        if (hostSim && state.room.state === 'playing') {
+          hostSim.setInput(member.id, { mx: msg.m, my: msg.n, aim: msg.a, fire: !!msg.f, dash: !!msg.d });
+        }
+        return;
+      }
+      if (msg.t === 'u') {
+        if (hostSim && state.room.state === 'playing') {
+          const ok = hostSim.chooseUpgrade(member.id, String(msg.id || ''));
+          if (!ok) safeSend(peer, { t: 'ld' });
+        }
+        return;
+      }
+      if (msg.t === 'bye') {
+        removeMember(member.id, { silent: true });
+      }
+      return;
+    }
+    if (state.role !== 'client' || !state.room) {
+      if (state.joining && msg.t === 'room') pendingDcRoom = normalizeRoom(msg.room);
+      return;
+    }
+    if (msg.t === 'room') {
+      const next = normalizeRoom(msg.room);
+      if (!next) return;
+      if (!next.members.some((m) => m.id === state.self.id)) { handleHostLost('You were removed from the room.'); return; }
+      const wasLobby = state.room.state === 'lobby';
+      state.room = next;
+      if (wasLobby && next.state === 'lobby') notify();
+      return;
+    }
+    if (msg.t === 'start') {
+      const next = normalizeRoom(msg.room);
+      if (next) state.room = next;
+      if (state.room) state.room.state = 'playing';
+      notify();
+      if (state.room) emitRoom(state.room);
+      return;
+    }
+    if (msg.t === 's') { deliverLocalSnapshot(msg.s); return; }
+    if (msg.t === 'lu') { deliverLocalEvent(Object.assign({ t: 'coop_levelup' }, msg)); return; }
+    if (msg.t === 'ld') { deliverLocalEvent({ t: 'coop_levelup_done' }); return; }
+    if (msg.t === 'r') {
+      if (state.room) state.room.state = 'ended';
+      deliverLocalEvent({ t: 'coop_result', result: msg.r });
+      notify();
+      return;
+    }
+    if (msg.t === 'closed') { handleHostLost(msg.reason || 'The host closed the room.'); return; }
+    if (msg.t === 'kicked') { handleHostLost(msg.reason || 'The host removed you from the room.'); return; }
+  }
+
+  function handleHostLost(reason) {
+    const hadRoom = !!state.room;
+    const wasEnded = !!(state.room && state.room.state === 'ended');
+    cleanupAll();
+    state.error = wasEnded ? '' : (reason || 'The host closed the room.');
+    notify();
+    if (hadRoom && !wasEnded) emitDisconnect(state.error);
+  }
+
+  function cleanupAll(opts = {}) {
+    opSeq++;
+    if (pendingJoin) {
+      const p = pendingJoin;
+      pendingJoin = null;
+      p.done = true;
+      clearInterval(p.retryTimer);
+      clearTimeout(p.timeoutTimer);
+      try { p.reject(new Error('Join cancelled.')); } catch (err) { /* ignore */ }
+    }
+    if (hostSim) {
+      try { hostSim.stop(); } catch (err) { /* ignore */ }
+      hostSim = null;
+    }
+    const oldPeers = [...peers.values()];
+    peers.clear();
+    const oldChannel = channel;
+    channel = null;
+    channelCode = '';
+    state.role = null;
+    state.room = null;
+    state.creating = false;
+    state.joining = false;
+    state.joinCode = '';
+    state.busyStart = false;
+    state.hostName = '';
+    clientHostId = null;
+    pendingDcRoom = null;
+    const finish = () => {
+      for (const peer of oldPeers) closePeer(peer.id, peer);
+      removeChannelRef(oldChannel);
+    };
+    // Give "bye"/"closed" a moment to leave the data channel before tearing down the peer connection.
+    if (opts.graceMs > 0) setTimeout(finish, opts.graceMs);
+    else finish();
+  }
+
+  async function leaveRoom() {
+    const role = state.role;
+    const self = state.self;
+    const room = state.room;
+    const ended = !!(room && room.state === 'ended');
+    let notified = false;
+    if (role === 'host' && room && !ended) {
+      broadcastPeers({ t: 'closed', reason: 'The host closed the room.' });
+      sendChannel({ k: 'closed', code: channelCode, reason: 'The host closed the room.' });
+      notified = true;
+    } else if (role === 'client' && clientHostId && self && !ended) {
+      const peer = peers.get(clientHostId);
+      if (peer && peer.dcOpen) safeSend(peer, { t: 'bye' });
+      sendChannel({ k: 'bye', code: channelCode, to: clientHostId, from: self.id });
+      notified = true;
+    } else if (state.joining && self) {
+      sendChannel({ k: 'bye', code: channelCode, from: self.id });
+      notified = true;
+    }
+    cleanupAll({ graceMs: notified ? 200 : 0 });
+    notify();
+  }
+
+  /* ───────────────────────────── Public NeonNet API ───────────────────────────── */
 
   const NeonNet = {
-    openHub, hideHub, connect, setServerAndConnect, claimName,
-    saveNameDraft, saveServerDraft,
-    quickPlay, createParty, joinRoom, leaveRoom, setPublic, startParty, inviteFriend,
-    requestFriend, respondFriend, removeFriend, cancelFriend, refreshPublic, chooseUpgrade, sendInput,
-    getState() { return state; },
+    openHub() {
+      refreshIdentity();
+      notify();
+    },
+    hideHub() { /* rooms are cleaned up explicitly when leaving them */ },
     getSelf() { return state.self; },
-    getRoom() { return state.room; },
-    normalizeServerUrl,
+    getState() { return state; },
+    createRoom,
+    joinRoom,
+    leaveRoom,
+    startRoom,
+    kickMember,
+    sendInput(input) {
+      if (!input) return;
+      if (state.role === 'host') {
+        if (hostSim && state.room && state.room.state === 'playing' && state.self) hostSim.setInput(state.self.id, input);
+        return;
+      }
+      if (state.role === 'client' && clientHostId) {
+        const peer = peers.get(clientHostId);
+        if (peer && peer.dcOpen) {
+          const r3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
+          safeSend(peer, { t: 'i', m: r3(input.mx), n: r3(input.my), a: r3(input.aim), f: input.fire ? 1 : 0, d: input.dash ? 1 : 0 });
+        }
+      }
+    },
+    chooseUpgrade(upgradeId) {
+      const id = String(upgradeId || '');
+      if (state.role === 'host' && hostSim) {
+        const ok = hostSim.chooseUpgrade(state.self.id, id);
+        return ok ? Promise.resolve({}) : Promise.reject(new Error('That augment is no longer available.'));
+      }
+      if (state.role === 'client' && clientHostId) {
+        const peer = peers.get(clientHostId);
+        if (peer && peer.dcOpen) { safeSend(peer, { t: 'u', id }); return Promise.resolve({}); }
+        return Promise.reject(new Error('Connection to the room host was lost.'));
+      }
+      return Promise.reject(new Error('You are not in an active room.'));
+    },
     onChange(fn) { changeListeners.add(fn); return () => changeListeners.delete(fn); },
     onRoom(fn) { roomListeners.add(fn); return () => roomListeners.delete(fn); },
     onSnapshot(fn) { snapshotListeners.add(fn); return () => snapshotListeners.delete(fn); },
@@ -481,520 +992,360 @@
   };
   window.NeonNet = NeonNet;
 
-  /* ───────────────────────────── Squad Hub UI ───────────────────────────── */
+  /* ───────────────────────────── Room Hub UI ───────────────────────────── */
 
-  const frameLabels = { vanguard: 'VANGUARD', striker: 'STRIKER', bulwark: 'JUGGERNAUT' };
-  const refs = {};
-  const ids = [
-    'screen-coop', 'btn-coop-back', 'coop-self-name', 'coop-conn-dot', 'coop-conn-label',
-    'coop-banner', 'coop-banner-title', 'coop-banner-text', 'coop-server-form', 'coop-server-input',
-    'coop-name-form', 'coop-name-input', 'coop-name-error', 'coop-squad-tag', 'coop-room-code-wrap',
-    'coop-room-code', 'btn-coop-copy', 'coop-squad-body', 'coop-join-form', 'coop-join-input',
-    'coop-open-list', 'btn-coop-refresh', 'coop-friends-count', 'coop-add-friend', 'coop-friend-input',
-    'coop-friend-msg', 'coop-invites', 'coop-friend-requests', 'coop-friends-list',
-    'btn-mode-coop', 'mode-coop-sub',
-  ];
-  for (const id of ids) refs[id] = $(id);
-  let hubBound = false;
-  let squadBodyKey = '';
-  let openListKey = '';
-  let friendsKey = '';
-  let requestsKey = '';
-  let invitesKey = '';
-  let joinFormKey = '';
-  let bannerKey = '';
+  const refs = {
+    btnBack: $('btn-coop-back'), accountName: $('room-account-name'), accountBtn: $('room-account-btn'),
+    roomError: $('room-error'), roomBody: $('room-body'), modeSub: $('mode-coop-sub'),
+  };
+  let bodyCache = '';
+  let headerCache = '';
+  let errorCache = null;
 
-  function setHtml(el, key, html, force) {
-    if (!el) return;
-    if (force || el._key !== key) {
-      el._key = key;
-      el.innerHTML = html;
-    }
-  }
-  function setHidden(el, hidden) {
-    if (el && el.hidden !== hidden) el.hidden = hidden;
-  }
-
-  function setFriendMsg(text, isError) {
-    if (!refs['coop-friend-msg']) return;
-    if (!text) {
-      refs['coop-friend-msg'].hidden = true;
-      refs['coop-friend-msg'].textContent = '';
-      return;
-    }
-    refs['coop-friend-msg'].hidden = false;
-    refs['coop-friend-msg'].textContent = text;
-    refs['coop-friend-msg'].classList.toggle('error', !!isError);
-  }
-
-  async function runHubAction(fn) {
-    if (state.opBusy) return;
-    state.opBusy = true;
-    try {
-      await fn();
-    } catch (err) {
-      const message = (err && err.message) || String(err);
-      setFriendMsg(message, true);
-      bridgeToast('SQUAD LINK', 'Action failed', message, '#ff4d6d', 3400);
-    } finally {
-      state.opBusy = false;
-      renderHub();
-    }
-  }
-
-  function updateModeCard() {
-    if (!refs['mode-coop-sub']) return;
-    pruneInvites();
-    const linked = state.linked && state.self;
-    let text = 'SQUAD UP WITH FRIENDS · PLAY WITH ANYONE';
-    if (linked) {
-      const friends = state.social.friends || [];
-      const online = friends.filter((f) => f.online).length;
-      const nInv = state.invites.length;
-      if (state.room && state.room.state === 'lobby') text = `IN SQUAD ${state.room.code} · ${state.room.members.length}/4 PILOTS`;
-      else if (nInv > 0) text = `${nInv} SQUAD INVITE${nInv > 1 ? 'S' : ''} · ${online} FRIEND${online === 1 ? '' : 'S'} ONLINE`;
-      else text = `${online} FRIEND${online === 1 ? '' : 'S'} ONLINE · QUICK PLAY OR PARTY`;
-    } else if (state.connecting) text = 'LINKING TO SERVER…';
-    else if (state.status === 'offline' && state.error) text = 'SERVER OFFLINE · OPEN HUB TO CONNECT';
-    refs['mode-coop-sub'].textContent = text;
-  }
-
-  function friendStatusLabel(f) {
-    if (!f.online) return { text: 'OFFLINE', cls: 'offline' };
-    if (f.status === 'in_adventure') return { text: `IN ADVENTURE${f.roomCode ? ' · ' + f.roomCode : ''}`, cls: 'busy' };
-    if (f.status === 'in_lobby') return { text: `IN LOBBY${f.roomCode ? ' · ' + f.roomCode : ''}`, cls: 'online' };
-    return { text: 'ONLINE · SQUAD HUB', cls: 'online' };
-  }
-
-  function renderHub(force = false) {
-    if (!hubBound) return;
-    updateModeCard();
-
-    const st = state;
-    const self = st.linked ? st.self : null;
-    const friends = st.social.friends || [];
-    const onlineCount = friends.filter((f) => f.online).length;
-    const linked = !!self;
-
-    // Header identity + connection indicator
-    if (refs['coop-self-name']) {
-      const label = linked ? self.name : st.status === 'needs_name' ? 'CALLSIGN NEEDED' : 'NOT LINKED';
-      if (refs['coop-self-name'].textContent !== label) refs['coop-self-name'].textContent = label;
-    }
-    if (refs['coop-conn-label'] && refs['coop-conn-dot']) {
-      let label = 'OFFLINE';
-      let dotCls = 'offline';
-      if (st.status === 'online') { label = `ONLINE · ${onlineCount} FRIEND${onlineCount === 1 ? '' : 'S'} ON`; dotCls = 'online'; }
-      else if (st.status === 'connecting' || st.status === 'linking') { label = 'CONNECTING…'; dotCls = 'warn'; }
-      else if (st.status === 'needs_name') { label = 'CALLSIGN NEEDED'; dotCls = 'warn'; }
-      else if (st.status === 'offline' && st.error) { label = 'OFFLINE'; dotCls = 'error'; }
-      if (refs['coop-conn-label'].textContent !== label) refs['coop-conn-label'].textContent = label;
-      refs['coop-conn-dot'].className = 'coop-conn-dot ' + dotCls;
-    }
-
-    // Banner: connect / callsign / linking
-    let bannerKeyNow = [st.status, st.error, st.nameError, st.serverUrl, st.needsName, st.claimingName].join('|');
-    if (force || bannerKey !== bannerKeyNow) {
-      bannerKey = bannerKeyNow;
-      const banner = refs['coop-banner'];
-      const showBanner = !linked && st.status !== 'online' && st.status !== 'linking';
-      if (banner) banner.hidden = !showBanner;
-      const showServer = !linked && (st.status === 'offline' || st.status === 'connecting');
-      const showName = !linked && st.status === 'needs_name';
-      setHidden(refs['coop-server-form'], !showServer);
-      setHidden(refs['coop-name-form'], !showName);
-      if (showServer) {
-        if (st.status === 'connecting') {
-          refs['coop-banner-title'].textContent = 'LINKING TO SERVER…';
-          refs['coop-banner-text'].textContent = `Connecting to ${st.serverUrl || 'the adventure server'}.`;
-        } else {
-          const kicked = st.kickedReason === 'session_replaced';
-          refs['coop-banner-title'].textContent = kicked ? 'PILOT LINKED IN ANOTHER TAB' : (st.error ? 'CANNOT REACH ADVENTURE SERVER' : 'CONNECT TO THE ADVENTURE SERVER');
-          refs['coop-banner-text'].textContent = st.error || 'This copy is hosted as a static site. Enter the WebSocket address of the Neon Purge server to play with friends.';
-        }
-        if (refs['coop-server-input'] && document.activeElement !== refs['coop-server-input']) {
-          refs['coop-server-input'].value = st.serverDraft || st.serverUrl || '';
-        }
-        if (refs['coop-server-input']) refs['coop-server-input'].disabled = st.status === 'connecting';
-        const btn = refs['coop-server-form'] ? refs['coop-server-form'].querySelector('button') : null;
-        if (btn) { btn.disabled = st.status === 'connecting'; btn.querySelector('span').textContent = st.status === 'connecting' ? 'CONNECTING…' : (st.status === 'offline' && st.error ? 'RECONNECT' : 'CONNECT'); }
-      }
-      if (showName) {
-        refs['coop-banner-title'].textContent = 'CLAIM YOUR PILOT CALLSIGN';
-        refs['coop-banner-text'].textContent = 'Friends add you by this username. It is saved on this device and shown next to your ship.';
-        if (refs['coop-name-input'] && document.activeElement !== refs['coop-name-input']) {
-          refs['coop-name-input'].value = st.nameDraft || '';
-        }
-        if (refs['coop-name-input']) refs['coop-name-input'].disabled = st.claimingName;
-        const btn = refs['coop-name-form'] ? refs['coop-name-form'].querySelector('button') : null;
-        if (btn) { btn.disabled = st.claimingName; btn.querySelector('span').textContent = st.claimingName ? 'LINKING…' : 'CLAIM CALLSIGN'; }
-        if (refs['coop-name-error']) {
-          refs['coop-name-error'].hidden = !st.nameError;
-          if (st.nameError) refs['coop-name-error'].textContent = st.nameError;
-        }
+  function updateHeader() {
+    const name = state.self ? state.self.name : (accountNeedsProfile() ? 'FINISH ACCOUNT SETUP' : 'NOT SIGNED IN');
+    const btnLabel = state.self ? 'ACCOUNT' : (accountNeedsProfile() ? 'FINISH SETUP' : 'SIGN IN');
+    const key = name + '|' + btnLabel + '|' + (state.self ? 'in' : 'out');
+    if (key !== headerCache) {
+      headerCache = key;
+      if (refs.accountName) refs.accountName.textContent = name;
+      if (refs.accountBtn) {
+        const span = refs.accountBtn.querySelector('span');
+        if (span) span.textContent = btnLabel;
+        refs.accountBtn.classList.toggle('room-account-on', !!state.self);
       }
     }
-
-    // Friends count + add form availability
-    if (refs['coop-friends-count']) {
-      const txt = `// ${onlineCount} ONLINE · ${friends.length} TOTAL`;
-      if (refs['coop-friends-count'].textContent !== txt) refs['coop-friends-count'].textContent = txt;
-    }
-    if (refs['coop-friend-input']) {
-      refs['coop-friend-input'].disabled = !linked;
-      if (refs['coop-friend-input'].placeholder !== (linked ? 'Add friend by username' : 'Link callsign to add friends')) {
-        refs['coop-friend-input'].placeholder = linked ? 'Add friend by username' : 'Link callsign to add friends';
-      }
-    }
-    if (refs['coop-add-friend']) {
-      const btn = refs['coop-add-friend'].querySelector('button');
-      if (btn) btn.disabled = !linked;
-    }
-
-    // ── Squad body ──
-    const squadTag = st.room && st.room.state === 'lobby' ? '// LOBBY' : st.room && st.room.state === 'playing' ? '// DEPLOYED' : '// FORMING';
-    if (refs['coop-squad-tag'] && refs['coop-squad-tag'].textContent !== squadTag) refs['coop-squad-tag'].textContent = squadTag;
-    const showCode = linked && st.room && st.room.state !== 'ended';
-    if (refs['coop-room-code-wrap']) {
-      setHidden(refs['coop-room-code-wrap'], !showCode);
-      if (showCode && refs['coop-room-code']) refs['coop-room-code'].textContent = st.room.code;
-    }
-
-    let bodyHtml = '';
-    let joinHidden = true;
-    if (!linked) {
-      if (st.status === 'connecting' || st.status === 'linking') {
-        bodyHtml = `<div class="coop-empty"><strong>LINKING TO THE ADVENTURE SERVER…</strong><span>Checking your pilot link.</span></div>`;
-      } else if (st.needsName) {
-        bodyHtml = `<div class="coop-empty"><strong>ONE STEP LEFT, PILOT</strong><span>Claim your callsign above to unlock Quick Play, parties and friends.</span></div>`;
+    let sub = 'SIGN IN · CREATE A ROOM OR JOIN WITH A CODE';
+    if (state.room && state.room.state === 'lobby') {
+      if (state.role === 'host') {
+        const n = Math.max(0, state.room.members.length - 1);
+        sub = `ROOM ${state.room.code} · ${n} FRIEND${n === 1 ? '' : 'S'} JOINED · WAITING TO START`;
       } else {
-        bodyHtml = `<div class="coop-empty"><strong>OFFLINE</strong><span>Connect to the live server above to play with anyone, add friends and launch squad adventures.</span></div>`;
+        sub = `IN ROOM ${state.room.code} · WAITING FOR HOST TO START`;
       }
-    } else if (st.room && st.room.state === 'lobby') {
-      bodyHtml = renderLobbyHtml(st.room, self);
-    } else if (st.room && st.room.state === 'playing') {
-      bodyHtml = `<div class="coop-empty"><strong>DEPLOYING…</strong><span>Squad ${esc(st.room.code)} is dropping into the grid.</span></div>`;
-    } else if (st.room && st.room.state === 'ended') {
-      bodyHtml = `<div class="coop-empty"><strong>ADVENTURE ENDED</strong><span>That run is over. Leave the squad to start a fresh Quick Play or party.</span></div>` +
-        `<div class="coop-actions"><button class="btn btn-ghost btn-compact" type="button" data-action="leave-party">LEAVE SQUAD</button></div>`;
-      joinHidden = false;
-    } else {
-      joinHidden = false;
-      bodyHtml =
-        `<div class="coop-hero-actions">` +
-          `<button class="btn btn-primary btn-lg" type="button" data-action="quick-play"><span>QUICK PLAY</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13"/><path d="m13 6 6 6-6 6"/></svg></button>` +
-          `<button class="btn btn-ghost" type="button" data-action="create-party"><span>CREATE PARTY</span></button>` +
-        `</div>` +
-        `<p class="coop-hint">Quick Play drops you into an open public adventure — or starts a new one that anyone can join mid-fight. Create Party opens a private lobby so you can invite friends first.</p>` +
-        `<div class="coop-facts"><span>1–4 PILOTS</span><span>BOSS EVERY 5 WAVES</span><span>SHARED XP + TEAM SCORE</span><span>DOWNED PILOTS REBOOT IN 6s</span></div>`;
-    }
-    if (refs['coop-squad-body']) {
-      const key = [st.status, st.needsName, linked, st.room ? `${st.room.code}:${st.room.state}:${st.room.hostId}:${st.room.isPublic}:${st.room.members.map((m) => m.id + m.slot + m.isHost).join(',')}` : 'none', self ? self.name : ''].join('|');
-      setHtml(refs['coop-squad-body'], key, bodyHtml, force);
-    }
-    if (refs['coop-join-form']) {
-      const jkey = joinHidden ? 'hidden' : 'shown';
-      if (joinFormKey !== jkey) {
-        joinFormKey = jkey;
-        refs['coop-join-form'].hidden = joinHidden;
-        if (!joinHidden) refs['coop-join-input'].value = '';
-      }
-      if (refs['coop-join-input']) refs['coop-join-input'].disabled = !linked;
-      const jb = refs['coop-join-form'].querySelector('button');
-      if (jb) jb.disabled = !linked;
-    }
-
-    // ── Open adventures ──
-    let openHtml = '';
-    if (!linked) {
-      openHtml = `<div class="coop-empty small"><span>Open adventures appear here once your pilot link is active.</span></div>`;
-    } else if (!st.publicRooms.length) {
-      openHtml = `<div class="coop-empty small"><span>No open adventures right now. Hit <b>Quick Play</b> to start a public run others can join.</span></div>`;
-    } else {
-      openHtml = st.publicRooms.map((r) => {
-        const mine = st.room && st.room.code === r.code;
-        const stateLabel = r.state === 'playing' ? `WAVE ${pad2(r.wave)} · IN PROGRESS` : 'LOBBY · FORMING';
-        const btn = mine
-          ? `<span class="coop-tag">IN SQUAD</span>`
-          : `<button class="coop-mini-action primary" type="button" data-action="join-room" data-code="${esc(r.code)}">JOIN</button>`;
-        return `<div class="coop-row"><span class="coop-row-orb public"></span><div class="coop-row-main"><strong>${esc(r.hostName)}'s squad</strong><span>${stateLabel} · ${r.count}/${r.max} PILOTS · CODE ${esc(r.code)}</span></div>${btn}</div>`;
-      }).join('');
-    }
-    setHtml(refs['coop-open-list'], openHtml, openHtml, force);
-
-    // ── Invites ──
-    pruneInvites();
-    let invitesHtml = '';
-    if (linked && st.invites.length) {
-      invitesHtml = `<div class="coop-subhead">SQUAD INVITES <span>${st.invites.length}</span></div>` + st.invites.map((inv) => (
-        `<div class="coop-request invite"><span class="coop-row-orb online"></span><div class="coop-row-main"><strong>${esc(inv.from.name)}</strong><span>INVITED YOU · ${inv.room.state === 'playing' ? 'ADVENTURE IN PROGRESS' : 'LOBBY'} · CODE ${esc(inv.room.code)}</span></div>` +
-        `<button class="coop-mini-action primary" type="button" data-action="invite-join" data-code="${esc(inv.room.code)}">JOIN</button>` +
-        `<button class="coop-x-btn" type="button" data-action="invite-dismiss" data-id="${esc(inv.id)}" aria-label="Dismiss invite">×</button></div>`
-      )).join('');
-    }
-    setHtml(refs['coop-invites'], invitesHtml, invitesHtml, force);
-
-    // ── Friend requests (incoming + outgoing) ──
-    let reqHtml = '';
-    const incoming = linked ? st.social.incoming || [] : [];
-    const outgoing = linked ? st.social.outgoing || [] : [];
-    if (incoming.length) {
-      reqHtml += `<div class="coop-subhead">FRIEND REQUESTS <span>${incoming.length}</span></div>` + incoming.map((r) => (
-        `<div class="coop-request"><span class="coop-row-orb warn"></span><div class="coop-row-main"><strong>${esc(r.name)}</strong><span>WANTS TO SQUAD UP</span></div>` +
-        `<button class="coop-mini-action primary" type="button" data-action="friend-accept" data-id="${esc(r.id)}">ACCEPT</button>` +
-        `<button class="coop-mini-action" type="button" data-action="friend-decline" data-id="${esc(r.id)}">DECLINE</button></div>`
-      )).join('');
-    }
-    if (outgoing.length) {
-      reqHtml += outgoing.map((r) => (
-        `<div class="coop-request pending"><div class="coop-row-main"><strong>${esc(r.name)}</strong><span>REQUEST PENDING</span></div>` +
-        `<button class="coop-mini-action" type="button" data-action="friend-cancel" data-id="${esc(r.id)}">CANCEL</button></div>`
-      )).join('');
-    }
-    setHtml(refs['coop-friend-requests'], reqHtml, reqHtml, force);
-
-    // ── Friends list ──
-    let friendsHtml = '';
-    if (!linked) {
-      friendsHtml = `<div class="coop-empty small"><span>Link your callsign to search for friends by username and send squad invites.</span></div>`;
-    } else if (!friends.length) {
-      friendsHtml = `<div class="coop-empty small"><span>No friends yet. Your username is <b>${esc(self.name)}</b> — share it, or add a pilot above.</span></div>`;
-    } else {
-      friendsHtml = friends.map((f) => {
-        const status = friendStatusLabel(f);
-        const mine = st.room && st.room.code && f.roomCode && st.room.code === f.roomCode;
-        const canJoin = f.online && f.roomCode && f.roomState !== 'ended' && !mine;
-        let action = '';
-        if (mine) action = `<span class="coop-tag">IN YOUR SQUAD</span>`;
-        else if (canJoin) action = `<button class="coop-mini-action primary" type="button" data-action="friend-join" data-code="${esc(f.roomCode)}">JOIN</button>`;
-        else if (f.online) action = `<button class="coop-mini-action" type="button" data-action="friend-invite" data-id="${esc(f.id)}">INVITE</button>`;
-        return `<div class="coop-row friend"><span class="coop-row-orb ${status.cls}"></span><div class="coop-row-main"><strong>${esc(f.name)}</strong><span class="status-${status.cls}">${esc(status.text)}</span></div>${action}` +
-          `<button class="coop-x-btn" type="button" data-action="friend-remove" data-id="${esc(f.id)}" aria-label="Remove ${esc(f.name)} from friends" title="Remove friend">×</button></div>`;
-      }).join('');
-    }
-    setHtml(refs['coop-friends-list'], friendsHtml, friendsHtml, force);
+    } else if (state.creating) sub = 'CREATING ROOM…';
+    else if (state.joining) sub = `JOINING ROOM ${state.joinCode}…`;
+    else if (state.self) sub = 'CREATE A ROOM OR JOIN WITH A CODE';
+    if (refs.modeSub && refs.modeSub.textContent !== sub) refs.modeSub.textContent = sub;
   }
 
-  function renderLobbyHtml(room, self) {
-    const isHost = room.hostId === self.id;
-    const host = room.members.find((m) => m.id === room.hostId);
-    const slots = [0, 1, 2, 3].map((slot) => {
-      const m = room.members.find((x) => x.slot === slot);
-      if (!m) return `<div class="coop-slot empty"><span class="coop-slot-num">${pad2(slot + 1)}</span><span>OPEN SLOT</span></div>`;
+  function renderSignInHtml() {
+    return `<section class="room-panel room-signin">
+        <p class="eyebrow"><span class="eyebrow-dot"></span>ACCOUNT REQUIRED <span class="eyebrow-id">// ROOMS ARE LINKED TO YOUR ACCOUNT</span></p>
+        <h3>SIGN IN TO PLAY WITH FRIENDS</h3>
+        <p>Co-op rooms use your Neon Purge account, so your friends see your real pilot name when they join. Use the same account you already use for cloud saves and the leaderboard — or create one in a few seconds.</p>
+        <div class="room-actions">
+          <button class="btn btn-primary btn-lg" type="button" data-action="open-account"><span>${accountNeedsProfile() ? 'FINISH ACCOUNT SETUP' : 'SIGN IN / CREATE ACCOUNT'}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13"/><path d="m13 6 6 6-6 6"/></svg></button>
+        </div>
+        <p class="room-small">You stay signed in on this device, so next time you can jump straight into a room.</p>
+      </section>` + renderHowHtml();
+  }
+
+  function renderHowHtml() {
+    return `<section class="room-how" aria-label="How co-op rooms work">
+        <div><b>01</b><strong>HOST CREATES A ROOM</strong><span>The host presses Create Room and gets a 6-character room code.</span></div>
+        <div><b>02</b><strong>SHARE THE CODE</strong><span>Send the code to your friends. They can be anywhere — they just open the game and sign in.</span></div>
+        <div><b>03</b><strong>UP TO 8 FRIENDS JOIN</strong><span>Friends choose Join Room, type the code, and appear in the host's waiting room.</span></div>
+        <div><b>04</b><strong>HOST STARTS THE GAME</strong><span>When everyone is in, the host presses Start Adventure and the whole squad drops in together.</span></div>
+      </section>`;
+  }
+
+  function renderIdleHtml() {
+    return `<div class="room-hero">
+        <section class="room-panel room-create">
+          <p class="eyebrow"><span class="eyebrow-dot"></span>FOR THE HOST <span class="eyebrow-id">// STEP 1</span></p>
+          <h3>CREATE A ROOM</h3>
+          <p>Open a room and get a 6-character code. Send the code to your friends, wait for up to 8 of them to join the lobby, then press Start Adventure when everyone is in.</p>
+          <div class="room-actions">
+            <button class="btn btn-primary btn-lg" type="button" data-action="create-room"><span>CREATE ROOM</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13"/><path d="m13 6 6 6-6 6"/></svg></button>
+          </div>
+          <span class="room-cap">HOST + UP TO 8 FRIENDS · 9 PILOTS MAX</span>
+        </section>
+        <section class="room-panel room-join">
+          <p class="eyebrow"><span class="eyebrow-dot"></span>FOR FRIENDS <span class="eyebrow-id">// HAVE A CODE?</span></p>
+          <h3>JOIN A ROOM</h3>
+          <p>Type the 6-character code your friend sent you. You will enter their waiting room straight away — then wait for the host to start.</p>
+          <form id="room-join-form" class="room-join-form" autocomplete="off">
+            <input id="room-code-input" class="room-code-input" type="text" inputmode="text" maxlength="6" placeholder="ABC123" aria-label="Room code" spellcheck="false" autocomplete="off">
+            <button class="btn btn-primary btn-lg" type="submit"><span>JOIN ROOM</span></button>
+          </form>
+          <span class="room-cap">ASK THE HOST FOR THEIR ROOM CODE</span>
+        </section>
+      </div>` + renderHowHtml();
+  }
+
+  function renderJoiningHtml() {
+    return `<section class="room-panel room-loading">
+        <span class="room-spinner" aria-hidden="true"></span>
+        <p class="eyebrow"><span class="eyebrow-dot"></span>JOINING ROOM <span class="eyebrow-id">// PLEASE WAIT</span></p>
+        <h3>LOOKING FOR ROOM ${esc(state.joinCode)}…</h3>
+        <p>Hang tight — as soon as the host's room answers, you will enter the waiting lobby automatically.</p>
+      </section>`;
+  }
+
+  function renderCreatingHtml() {
+    return `<section class="room-panel room-loading">
+        <span class="room-spinner" aria-hidden="true"></span>
+        <p class="eyebrow"><span class="eyebrow-dot"></span>OPENING ROOM <span class="eyebrow-id">// PLEASE WAIT</span></p>
+        <h3>CREATING YOUR ROOM…</h3>
+        <p>Setting up your room code. This takes a second.</p>
+      </section>`;
+  }
+
+  function renderLobbyHtml() {
+    const room = state.room;
+    const self = state.self;
+    const isHost = state.role === 'host';
+    const host = room.members.find((m) => m.isHost) || room.members[0] || { name: state.hostName || 'HOST' };
+    const guestCount = Math.max(0, room.members.length - 1);
+    const guests = room.members.filter((m) => !m.isHost);
+    const connecting = guests.filter((m) => !m.connected).length;
+    const allConnected = connecting === 0;
+    const me = room.members.find((m) => m.id === self.id);
+    const meConnected = !!(me && me.connected);
+
+    const bySlot = new Map();
+    for (const m of room.members) bySlot.set(m.slot, m);
+    const slots = [];
+    for (let i = 0; i < room.max; i++) {
+      const m = bySlot.get(i);
+      const col = SLOT_COLORS[i % SLOT_COLORS.length];
+      if (!m) {
+        slots.push(`<div class="room-slot empty"><span class="room-slot-num">${pad2(i + 1)}</span><span>OPEN SLOT</span></div>`);
+        continue;
+      }
       const tags = [];
-      if (m.id === self.id) tags.push('YOU');
       if (m.isHost) tags.push('HOST');
-      return `<div class="coop-slot filled${m.id === self.id ? ' me' : ''}"><span class="coop-slot-num">${pad2(slot + 1)}</span><strong>${esc(m.name)}</strong><em>${esc(frameLabels[m.frame] || 'VANGUARD')}${tags.length ? ' · ' + tags.join(' · ') : ''}</em></div>`;
-    }).join('');
-    const quickStart = isHost
-      ? `<button class="btn btn-primary btn-lg" type="button" data-action="start-party"><span>START ADVENTURE</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13"/><path d="m13 6 6 6-6 6"/></svg></button>`
-      : `<button class="btn btn-primary btn-lg" type="button" disabled><span>WAITING FOR HOST…</span></button>`;
-    return `<div class="coop-lobby-head">` +
-        `<div><span class="coop-kicker">${isHost ? 'YOU ARE THE HOST' : 'HOST · ' + esc(host ? host.name : 'PILOT')}</span><strong class="coop-lobby-code">${esc(room.code)}</strong></div>` +
-        `<div class="coop-lobby-meta"><span class="coop-badge ${room.isPublic ? 'public' : 'private'}">${room.isPublic ? 'OPEN TO EVERYONE' : 'INVITE ONLY'}</span><span class="coop-count">${room.members.length}/${room.max} PILOTS</span></div>` +
-      `</div>` +
-      `<div class="coop-slots">${slots}</div>` +
-      `<p class="coop-hint">${isHost ? 'Invite friends from the right or share the squad code, then launch when your squad is ready. Public squads can also be joined by anyone.' : 'Waiting for the host to launch the adventure. You can invite friends while you wait.'}</p>` +
-      `<div class="coop-actions">${quickStart}` +
-        `<button class="btn btn-ghost btn-compact" type="button" data-action="toggle-public">${room.isPublic ? 'MAKE PRIVATE' : 'OPEN TO EVERYONE'}</button>` +
-        `<button class="btn btn-quiet btn-compact" type="button" data-action="leave-party">LEAVE PARTY</button>` +
-      `</div>`;
+      if (m.id === self.id) tags.push('YOU');
+      let status = 'READY';
+      let statusCls = 'ready';
+      if (m.isHost) { status = 'HOST'; statusCls = 'host'; }
+      else if (!m.connected) { status = 'CONNECTING…'; statusCls = 'connecting'; }
+      const kick = isHost && !m.isHost
+        ? `<button class="room-kick" type="button" data-action="kick-member" data-id="${esc(m.id)}" aria-label="Remove ${esc(m.name)} from the room" title="Remove from room">×</button>`
+        : '';
+      slots.push(`<div class="room-slot filled${m.id === self.id ? ' me' : ''}${m.connected ? '' : ' waiting'}" style="--slot-color:${col}">` +
+        `<span class="room-slot-num">${pad2(i + 1)}</span>` +
+        `<div class="room-slot-copy"><strong>${esc(m.name)}${tags.length ? ` <em>${tags.join(' · ')}</em>` : ''}</strong><span>${esc(FRAME_LABELS[m.frame] || 'VANGUARD')} · <b class="st-${statusCls}">${status}</b></span></div>` +
+        kick + `</div>`);
+    }
+
+    let localStatus = 'waiting';
+    let localStatusText = '';
+    let startLabel = '';
+    let startDisabled = true;
+    let startIcon = '';
+    if (isHost) {
+      if (guestCount === 0) { localStatusText = 'ROOM OPEN · WAITING FOR PLAYERS'; startLabel = 'WAITING FOR FRIENDS TO JOIN…'; }
+      else if (!allConnected) { localStatusText = 'LETTING PLAYERS CONNECT…'; startLabel = `WAITING FOR ${connecting} PLAYER${connecting > 1 ? 'S' : ''} TO CONNECT…`; }
+      else { localStatus = 'ready'; localStatusText = `${guestCount} FRIEND${guestCount > 1 ? 'S' : ''} READY · ALL SET`; startLabel = `START ADVENTURE · ${room.members.length} PILOTS`; startDisabled = false; startIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13"/><path d="m13 6 6 6-6 6"/></svg>'; }
+      if (state.busyStart) startDisabled = true;
+    } else {
+      localStatus = meConnected ? 'ready' : 'waiting';
+      localStatusText = meConnected ? 'CONNECTED · WAITING FOR HOST' : 'CONNECTING TO HOST…';
+      startLabel = meConnected ? `WAITING FOR ${host.name.toUpperCase()} TO START…` : 'CONNECTING TO HOST…';
+    }
+    const hint = isHost
+      ? `Send this code to your friends. They open NEON PURGE, sign in, choose CO-OP ROOMS, and enter the code to join. Up to 8 friends can join your room — the game starts only when you press Start.`
+      : `You are in ${esc(host.name)}'s room. Stay on this screen — the host will start the game when everyone is ready.`;
+    return `<section class="room-panel room-lobby-panel">
+        <div class="room-code-banner">
+          <div class="room-code-copy">
+            <span class="room-kicker">ROOM CODE // SHARE WITH YOUR FRIENDS</span>
+            <div class="room-code-big" id="room-code-big">${esc(room.code)}</div>
+          </div>
+          <div class="room-code-actions">
+            <button class="btn btn-primary btn-compact" type="button" data-action="copy-code"><span>COPY CODE</span></button>
+            <button class="btn btn-ghost btn-compact" type="button" data-action="copy-invite"><span>COPY INVITE TEXT</span></button>
+          </div>
+        </div>
+        <p class="room-hint">${hint}</p>
+        <div class="room-lobby-head">
+          <span class="eyebrow">PILOTS IN ROOM <span class="eyebrow-id">// ${room.members.length} / ${room.max} · UP TO 8 FRIENDS CAN JOIN</span></span>
+          <span class="room-lobby-status ${localStatus === 'ready' ? 'ready' : 'waiting'}">${esc(localStatusText)}</span>
+        </div>
+        <div class="room-slots">${slots.join('')}</div>
+        <div class="room-actions">
+          <button class="btn btn-primary btn-lg" type="button" data-action="start-room" ${(isHost && !startDisabled) ? '' : 'disabled'}><span>${esc(startLabel)}</span>${isHost && !startDisabled ? startIcon : ''}</button>
+          <button class="btn btn-quiet btn-compact" type="button" data-action="leave-room">${isHost ? 'CLOSE ROOM' : 'LEAVE ROOM'}</button>
+        </div>
+      </section>`;
   }
+
+  function computeHubHtml() {
+    if (!state.self) return renderSignInHtml();
+    if (state.creating) return renderCreatingHtml();
+    if (state.joining) return renderJoiningHtml();
+    if (state.room) {
+      if (state.room.state === 'playing') return `<section class="room-panel room-loading"><span class="room-spinner" aria-hidden="true"></span><h3>STARTING ADVENTURE…</h3><p>Dropping into the arena with your squad.</p></section>`;
+      if (state.room.state === 'ended') return `<section class="room-panel room-loading"><h3>ADVENTURE ENDED</h3><p>Head back to the Room Hub to open a fresh room for your friends.</p><div class="room-actions"><button class="btn btn-primary btn-compact" type="button" data-action="leave-room"><span>BACK TO ROOM HUB</span></button></div></section>`;
+      return renderLobbyHtml();
+    }
+    return renderIdleHtml();
+  }
+
+  function renderHub() {
+    updateHeader();
+    if (refs.roomError) {
+      const show = !!state.error;
+      if (show !== !refs.roomError.hidden || (show && errorCache !== state.error)) {
+        refs.roomError.hidden = !show;
+        refs.roomError.textContent = show ? state.error : '';
+        errorCache = state.error;
+      }
+    }
+    if (!refs.roomBody) return;
+    const html = computeHubHtml();
+    if (html !== bodyCache) {
+      bodyCache = html;
+      refs.roomBody.innerHTML = html;
+      const input = $('room-code-input');
+      if (input) input.value = state.codeDraft;
+    }
+  }
+
+  /* ───────────────────────────── UI actions ───────────────────────────── */
 
   async function copyText(text) {
-    let copied = false;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(text);
-        copied = true;
+        return true;
       }
-    } catch (err) { copied = false; }
-    if (!copied) {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        copied = document.execCommand('copy');
-        ta.remove();
-      } catch (err) { copied = false; }
+    } catch (err) { /* fall through */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch (err) { return false; }
+  }
+
+  function onCreateRoomClick() {
+    if (state.creating || state.joining) return;
+    createRoom().catch(() => { /* state.error already set + rendered */ });
+  }
+
+  function onJoinSubmit(code) {
+    if (state.creating || state.joining) return;
+    if (!/^[A-Z0-9]{6}$/.test(code)) {
+      state.error = 'Enter the 6-character room code your friend sent you.';
+      notify();
+      return;
     }
-    return copied;
+    joinRoom(code).catch(() => { /* errors rendered via state.error */ });
+  }
+
+  function onStartClick() {
+    if (state.busyStart) return;
+    startRoom().catch((err) => { if (!state.error) { state.error = (err && err.message) || 'Could not start.'; notify(); } });
+  }
+
+  function onLeaveClick() {
+    leaveRoom().catch(() => {});
+    state.error = '';
+    notify();
+  }
+
+  function onRoomBodyClick(ev) {
+    const target = ev.target && ev.target.closest ? ev.target.closest('[data-action]') : null;
+    if (!target) return;
+    const action = target.dataset.action;
+    if (action === 'open-account') {
+      if (bridge().openAccount) bridge().openAccount('squad');
+      return;
+    }
+    if (action === 'create-room') { onCreateRoomClick(); return; }
+    if (action === 'leave-room') { onLeaveClick(); return; }
+    if (action === 'start-room') { onStartClick(); return; }
+    if (action === 'kick-member') {
+      const id = target.dataset.id;
+      if (id) kickMember(id);
+      return;
+    }
+    if (action === 'copy-code') {
+      const room = state.room;
+      if (!room) return;
+      copyText(room.code).then((ok) => {
+        toast(ok ? 'ROOM CODE COPIED' : 'ROOM CODE', room.code, ok ? 'Send it to your friends so they can join your room.' : 'Share this code with your friends.', '#8cff6b', 2600);
+      });
+      return;
+    }
+    if (action === 'copy-invite') {
+      const room = state.room;
+      if (!room) return;
+      const base = location.href.split('#')[0].split('?')[0];
+      const text = `Join my NEON PURGE co-op room! Open ${base}?room=${room.code} — sign in, choose CO-OP ROOMS and enter the room code ${room.code}. Up to 8 friends can join.`;
+      copyText(text).then((ok) => {
+        toast(ok ? 'INVITE COPIED' : 'ROOM CODE', ok ? `Room ${room.code}` : room.code, ok ? 'Paste it to your friends. They just open the game and join with the code.' : 'Share the room code with your friends.', '#8cff6b', 2800);
+      });
+      return;
+    }
+  }
+
+  function onRoomBodySubmit(ev) {
+    if (!ev.target || ev.target.id !== 'room-join-form') return;
+    ev.preventDefault();
+    const input = $('room-code-input');
+    const code = normalizeCode(input ? input.value : state.codeDraft);
+    state.codeDraft = code;
+    onJoinSubmit(code);
+  }
+
+  function onRoomBodyInput(ev) {
+    if (!ev.target || ev.target.id !== 'room-code-input') return;
+    const raw = ev.target.value || '';
+    const clean = normalizeInputCode(raw);
+    state.codeDraft = clean;
+    if (raw !== clean) ev.target.value = clean;
+    if (state.error) {
+      state.error = '';
+      notify();
+    }
   }
 
   function bindHub() {
-    if (hubBound) return;
-    hubBound = true;
-
-    if (refs['btn-coop-back']) {
-      refs['btn-coop-back'].addEventListener('click', () => {
-        try { if (window.__neonCoopBridge && window.__neonCoopBridge.closeHub) window.__neonCoopBridge.closeHub(); } catch (err) { /* ignore */ }
+    if (refs.btnBack) {
+      refs.btnBack.addEventListener('click', () => {
+        try { if (bridge().closeHub) bridge().closeHub(); } catch (err) { /* ignore */ }
       });
     }
-
-    if (refs['coop-server-form']) {
-      refs['coop-server-form'].addEventListener('submit', (e) => {
-        e.preventDefault();
-        NeonNet.setServerAndConnect(refs['coop-server-input'] ? refs['coop-server-input'].value : state.serverDraft);
+    if (refs.accountBtn) {
+      refs.accountBtn.addEventListener('click', () => {
+        if (bridge().openAccount) bridge().openAccount('squad');
       });
     }
-    if (refs['coop-server-input']) {
-      refs['coop-server-input'].addEventListener('input', () => saveServerDraft(refs['coop-server-input'].value));
+    if (refs.roomBody) {
+      refs.roomBody.addEventListener('click', onRoomBodyClick);
+      refs.roomBody.addEventListener('submit', onRoomBodySubmit);
+      refs.roomBody.addEventListener('input', onRoomBodyInput);
     }
-    if (refs['coop-name-form']) {
-      refs['coop-name-form'].addEventListener('submit', (e) => {
-        e.preventDefault();
-        claimName(refs['coop-name-input'] ? refs['coop-name-input'].value : state.nameDraft);
-      });
-    }
-    if (refs['coop-name-input']) {
-      refs['coop-name-input'].addEventListener('input', () => saveNameDraft(refs['coop-name-input'].value));
-    }
-
-    if (refs['btn-coop-copy']) {
-      refs['btn-coop-copy'].addEventListener('click', async () => {
-        const room = state.room;
-        if (!room) return;
-        const ok = await copyText(room.code);
-        bridgeToast(ok ? 'CODE COPIED' : 'SQUAD CODE', room.code, ok ? 'Share it with friends so they can join by code.' : 'Share this code with your friends.', '#3df5ff', 2400);
-      });
-    }
-
-    if (refs['coop-join-form']) {
-      refs['coop-join-form'].addEventListener('submit', (e) => {
-        e.preventDefault();
-        const code = refs['coop-join-input'] ? refs['coop-join-input'].value.trim().toUpperCase() : '';
-        if (!code) { setFriendMsg('Enter a squad code to join.', true); return; }
-        runHubAction(async () => {
-          const res = await NeonNet.joinRoom(code);
-          if (res && res.room) refs['coop-join-input'].value = '';
-        });
-      });
-    }
-
-    if (refs['coop-squad-body']) {
-      refs['coop-squad-body'].addEventListener('click', (e) => {
-        const btn = e.target.closest ? e.target.closest('[data-action]') : null;
-        if (!btn) return;
-        const action = btn.dataset.action;
-        if (action === 'quick-play') runHubAction(async () => { await NeonNet.quickPlay(); });
-        else if (action === 'create-party') runHubAction(async () => { await NeonNet.createParty(false); });
-        else if (action === 'start-party') runHubAction(async () => { await NeonNet.startParty(); });
-        else if (action === 'leave-party') runHubAction(async () => { await NeonNet.leaveRoom(); });
-        else if (action === 'toggle-public') runHubAction(async () => { await NeonNet.setPublic(!(state.room && state.room.isPublic)); });
-      });
-    }
-
-    if (refs['coop-open-list']) {
-      refs['coop-open-list'].addEventListener('click', (e) => {
-        const btn = e.target.closest ? e.target.closest('[data-action="join-room"]') : null;
-        if (!btn) return;
-        const code = btn.dataset.code;
-        runHubAction(async () => { await NeonNet.joinRoom(code); });
-      });
-    }
-    if (refs['btn-coop-refresh']) {
-      refs['btn-coop-refresh'].addEventListener('click', () => runHubAction(async () => { await NeonNet.refreshPublic(); }));
-    }
-
-    if (refs['coop-add-friend']) {
-      refs['coop-add-friend'].addEventListener('submit', async (e) => {
-        e.preventDefault();
-        if (!state.linked || state.opBusy) return;
-        const input = refs['coop-friend-input'];
-        const name = input ? input.value.trim() : '';
-        if (!name) { setFriendMsg('Enter a pilot username first.', true); return; }
-        state.opBusy = true;
-        setFriendMsg('Sending friend request…', false);
-        try {
-          const res = await NeonNet.requestFriend(name);
-          setFriendMsg(res.message || 'Friend request sent.', false);
-          const accepted = res.status === 'accepted';
-          bridgeToast(accepted ? 'FRIEND ADDED' : 'REQUEST SENT', res.message || 'Friend request sent.', accepted ? 'You can now invite each other from the Friends list.' : 'They will see it in their Squad Hub.', '#8cff6b', 3000);
-          if (input) input.value = '';
-        } catch (err) {
-          const message = (err && err.message) || String(err);
-          setFriendMsg(message, true);
-        } finally {
-          state.opBusy = false;
-        }
-      });
-    }
-
-    if (refs['coop-friends-list']) {
-      refs['coop-friends-list'].addEventListener('click', (e) => {
-        const btn = e.target.closest ? e.target.closest('[data-action]') : null;
-        if (!btn) return;
-        const action = btn.dataset.action;
-        const id = btn.dataset.id;
-        const code = btn.dataset.code;
-        if (action === 'friend-invite') {
-          runHubAction(async () => {
-            const res = await NeonNet.inviteFriend(id);
-            const msg = (res && res.message) || 'Invite sent.';
-            bridgeToast('INVITE SENT', msg, 'They can join from their Squad Hub invite list.', '#8cff6b', 2800);
-          });
-        } else if (action === 'friend-join' && code) {
-          runHubAction(async () => { await NeonNet.joinRoom(code); });
-        } else if (action === 'friend-remove') {
-          runHubAction(async () => {
-            const res = await NeonNet.removeFriend(id);
-            if (res && res.message) bridgeToast('FRIEND LIST', res.message, '', '#9db6e2', 2400);
-          });
-        }
-      });
-    }
-
-    if (refs['coop-friend-requests']) {
-      refs['coop-friend-requests'].addEventListener('click', (e) => {
-        const btn = e.target.closest ? e.target.closest('[data-action]') : null;
-        if (!btn) return;
-        const action = btn.dataset.action;
-        const id = btn.dataset.id;
-        if (action === 'friend-accept') {
-          runHubAction(async () => {
-            const res = await NeonNet.respondFriend(id, true);
-            setFriendMsg((res && res.message) || 'Friend request accepted.', false);
-            bridgeToast('FRIEND ADDED', (res && res.message) || 'You are now friends.', 'Invite them to a squad from the Friends list.', '#8cff6b', 3000);
-          });
-        } else if (action === 'friend-decline') {
-          runHubAction(async () => {
-            const res = await NeonNet.respondFriend(id, false);
-            setFriendMsg((res && res.message) || 'Request declined.', false);
-          });
-        } else if (action === 'friend-cancel') {
-          runHubAction(async () => {
-            const res = await NeonNet.cancelFriend(id);
-            setFriendMsg((res && res.message) || 'Request cancelled.', false);
-          });
-        }
-      });
-    }
-
-    if (refs['coop-invites']) {
-      refs['coop-invites'].addEventListener('click', (e) => {
-        const btn = e.target.closest ? e.target.closest('[data-action]') : null;
-        if (!btn) return;
-        const action = btn.dataset.action;
-        if (action === 'invite-join') {
-          const code = btn.dataset.code;
-          runHubAction(async () => {
-            state.invites = state.invites.filter((inv) => inv.room.code !== code);
-            await NeonNet.joinRoom(code);
-          });
-        } else if (action === 'invite-dismiss') {
-          const id = btn.dataset.id;
-          state.invites = state.invites.filter((inv) => inv.id !== id);
-          notify();
-        }
-      });
-    }
-
-    changeListeners.add(() => renderHub(false));
+    changeListeners.add(() => renderHub());
   }
 
   bindHub();
-  if (hubBound) renderHub(true);
+
+  // Live sync with the signed-in NeonOnline account.
+  try {
+    if (window.NeonOnline && typeof window.NeonOnline.onChange === 'function') {
+      window.NeonOnline.onChange(() => {
+        refreshIdentity();
+        notify();
+      });
+    }
+  } catch (err) { /* ignore */ }
+
+  // Optional prefill: links like index.html?room=ABC123 put the code in the Join box.
+  try {
+    const preset = new URLSearchParams(location.search).get('room');
+    if (preset) state.codeDraft = normalizeCode(preset);
+  } catch (err) { /* ignore */ }
+
+  state.self = readIdentity();
+  notify();
 })();

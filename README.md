@@ -1,51 +1,33 @@
 # NEON PURGE
 
-A fast top-down **2D arena shooter** for desktop and phone with **live-server co-op adventures**, friends by username, a planet campaign, ranked duels and an online leaderboard.
+A fast top-down **2D arena shooter** for desktop and phone with **co-op rooms**, a five-planet campaign, ranked duels, Endless survival and an online leaderboard.
 
-The existing static site at **https://yahyahackedyouu.github.io/** can host the campaign, Ranked and Endless, but live co-op and friends need the Node server in this repo — run it locally below or deploy it (config included).
+The game runs entirely as a static site on **https://yahyahackedyouu.github.io/** — there is no game server to deploy and no server address to enter. Co-op rooms use the existing Supabase project for room matching/signaling and WebRTC data channels for live gameplay.
 
-## Play now (local server)
+## Co-op Rooms (host + up to 8 friends)
 
-The co-op server is included in this repo. It serves the game and hosts live squads over WebSocket.
+1. Open **CO-OP ROOMS** from the main menu and sign in with your Neon Purge account (or create one in a few seconds).
+2. The host presses **CREATE ROOM** and gets a 6-character room code.
+3. Friends open the game on any connection, sign in with their own accounts, choose **CO-OP ROOMS**, type the code into **JOIN A ROOM**, and appear in the host's waiting room.
+4. Up to **8 friends** can join (9 pilots total). The host waits until everyone is connected, then presses **START ADVENTURE · N PILOTS**.
+5. The whole room drops into the arena together. Use **COPY CODE** or **COPY INVITE TEXT** to send friends the code or a prefilled link (`?room=CODE`).
 
-```powershell
-cd C:\Users\aland\Desktop\agario
-npm install
-npm start
-```
+How it works:
 
-Open **http://localhost:8080**. Everyone who can reach that server (same Wi-Fi/LAN, or the public URL after you deploy it) can play together in the same squads.
-
-Run the automated server + simulation checks with `npm test`.
-
-## Co-op Adventures (live, 1–4 pilots)
-
-Open **CO-OP ADVENTURES** from the main menu to enter the Squad Hub.
-
-- **Quick Play** drops you into an open public adventure — or spins up a fresh public run that anyone can join mid-fight.
-- **Create Party** opens a private lobby. Invite friends from the Friends list, share the 4-character squad code, or switch the party to **Open to Everyone**.
-- **Open Adventures** lists public squads you can join right now, including runs already in progress (up to 4 pilots).
-- **Late joiners** get a catch-up link: they match the squad's average level with automatic augments and spawn with a short shield.
-- **All enemies are server-authoritative and shared** — every pilot shoots the same health bars and bosses. Bosses appear every 5th wave and cycle between the Overseer, Colossus and Hive Queen.
-- **Shared XP + team score**: every kill feeds the whole squad, with a shared chain multiplier. If a pilot goes down, they reboot automatically after 6 seconds while any teammate is still flying. Clearing a wave brings every downed pilot back. A run ends only when the whole squad is down at once.
-- **No pause online**: opening the Squad Menu (P / Esc) does not pause the shared world, so use **Leave Adventure** if you want to stop.
+- **Identity** comes from the existing Neon Purge account (`online.js`: Supabase Auth + profile `pilot_name`). Your friends see that pilot name in the lobby and in-game roster.
+- **Room matching and WebRTC signaling** use a temporary Supabase Realtime Broadcast channel named for the room code. Only join requests, lobby updates and connection offers are exchanged there.
+- **Live gameplay** runs directly between browsers over WebRTC data channels: the host browser runs the authoritative `CoopSim` (shared enemies, bosses, wave scaling, shared XP, team score) and sends snapshots to each friend; friends send inputs and upgrade picks back to the host.
+- **Gameplay rules**: up to 9 pilots; shared XP + team score; bosses every 5th wave cycling between the Overseer, Colossus and Hive Queen; downed pilots reboot after 6 seconds while a teammate is still flying; clearing a wave brings everyone back; a run ends only when every pilot is down at once. Level-up cards appear without pausing the fight.
+- **No pause online**: opening the co-op menu (P / Esc) does not pause the shared world — use **Leave Room** to stop.
 - **Manual aim** everywhere in co-op (mouse on desktop, right stick on phone).
+- Network requirements: most home/mobile networks connect directly over WebRTC with STUN. Some restrictive corporate/symmetric NATs may block peer-to-peer connections; if a direct connection cannot be established, the lobby shows a clear timeout message and suggests trying another network or opening a new room.
+- Keep the host tab open while playing — the host browser drives the room. If the host closes the room, friends are returned to the Room Hub with a notice.
 
-### Friends by username
+## Difficulty & progression
 
-- The first time you open the Squad Hub you claim a **pilot callsign** (2–18 characters: letters, numbers, spaces, `_` or `-`). It is linked to that browser via a private token and saved locally.
-- Add a friend by typing their **exact callsign** into **Add friend by username**. They receive the request in their Squad Hub and can accept or decline.
-- Your Friends list shows live presence: online, in a lobby, or in an adventure. Use **Invite** to pull an online friend into your party, or **Join** to jump into their lobby/adventure if there is room.
-- Squad invites, friend requests and friend accepts arrive as in-app notifications and in the hub lists.
-- Friend lists, pending requests and callsigns are stored on the Node server in `data/store.json` (or `DATA_DIR`/`STORE_FILE`). They are separate from your Supabase cloud account (which still handles email sign-in, credits, ship upgrades, ranked and the leaderboard).
-
-## Harder enemies + slower level-ups
-
-This update rebalances difficulty across every mode, including co-op:
-
-- **Tougher enemies**: normal enemy health is multiplied by **1.7×** and bosses by **1.45×**, on top of the existing wave/planet scaling. Co-op enemies also gain health per extra pilot (+50% normal, +62% boss per additional pilot) and wave spawn counts scale with squad size.
-- **Bigger, clearer health bars**: every enemy shows a larger health bar, and damaged enemies, elites and Brutes show numeric HP. The boss HUD shows its current HP next to its phase. Enemy health is rounded cleanly so full-health enemies always read full.
-- **Slower level-ups**: the XP curve is much steeper.
+- **Tougher enemies**: normal enemy health is multiplied by **1.7×** and bosses by **1.45×**, on top of wave/planet scaling. Co-op enemies also gain health per extra pilot (+50% normal, +62% boss per additional pilot) and wave spawn counts scale with room size.
+- **Bigger, clearer health bars**: every enemy shows a larger health bar, and damaged enemies, elites and Brutes show numeric HP. The boss HUD shows its current HP next to its phase.
+- **Slower level-ups**: the XP curve is steeper.
 
   `xpNeeded(level) = floor(30 + (level - 1) × 20 + (level - 1)^1.55 × 2.8)`
 
@@ -59,14 +41,14 @@ This update rebalances difficulty across every mode, including co-op:
   | 6 | 68 | 163 |
   | 10 | 119 | 294 |
 
-- In co-op, shared XP is additionally divided by squad size scaling so a four-pilot squad still has to earn its upgrades. Level-up cards appear without pausing the fight; picks are sent to the server and stack exactly like solo augments.
+  In co-op, shared XP is also divided by room-size scaling so a full room still has to earn its upgrades. Level-up cards appear without pausing the fight; picks are sent to the host and stack like solo augments.
 
-## Other game modes (preserved)
+## Other game modes
 
-- **Planets (campaign)**: five planets × five levels, credits, permanent Ship Bay upgrades, a boss on level 5 of each planet. Enemies keep their attack patterns but now have the tougher health values above.
+- **Planets (campaign)**: five planets × five levels, credits, permanent Ship Bay upgrades, a boss on level 5 of each planet.
 - **Ranked Duel**: async PvP against another pilot's saved ship (AI-flown if they are offline), stakes, Elo-style rating and leaderboard. Auto-aim is Ranked-only.
 - **Endless**: classic wave survival with contracts, Daily Directive, Overdrive, 12 augments and giant bosses every fifth wave.
-- **Accounts & cloud saves**: optional Supabase email/password sign-in for cloud campaign progress and leaderboard profile. If you sign in, your account pilot name is suggested when claiming a live callsign.
+- **Accounts & cloud saves**: optional Supabase email/password sign-in for cloud campaign progress, leaderboard profile and co-op room identity. Guests can still play solo modes offline; co-op rooms require an account so friends recognize each other.
 
 ## Controls
 
@@ -79,7 +61,7 @@ This update rebalances difficulty across every mode, including co-op:
 | Hold left mouse button | Fire |
 | `Space` or `Shift` | Phase Dash |
 | `1` `2` `3` | Pick an augment |
-| `P` or `Esc` | Pause / Squad Menu (co-op keeps running) |
+| `P` or `Esc` | Pause / co-op menu (co-op keeps running) |
 | `M` | Mute / unmute |
 | `Enter` | Confirm from menus / result screens |
 
@@ -94,51 +76,16 @@ This update rebalances difficulty across every mode, including co-op:
 
 Options include control layout, Endless difficulty, stick size, left-handed sticks, screen shake, damage numbers and master volume.
 
-## Deploying for friends on the internet
-
-The repo is ready to deploy as a Node web service. `render.yaml` is a Render Blueprint, and a `Procfile` is included for Railway/Heroku-style hosts.
-
-1. Push this repo to GitHub.
-2. Create a new **Web Service** on [Render](https://render.com) (or any Node host) from the repo. Render can read `render.yaml` automatically:
-   - Build command: `npm install`
-   - Start command: `npm start`
-   - Health check: `/health`
-   - Node 18+ required.
-3. Open the public HTTPS URL Render gives you. The game is served there and the client automatically connects to `wss://<your-service>/ws`.
-4. Share that URL with friends. They open it, claim a callsign, add each other by username, and squad up.
-
-Notes:
-
-- Most free hosts use an ephemeral filesystem. To keep pilot callsigns and friend lists across restarts/redeploys, attach a persistent disk and set `DATA_DIR` to a folder on it (for example `/var/data`). Without a disk everything still works for the life of the instance.
-- To keep using GitHub Pages (static-only) as the game front end, deploy the Node server separately and put its WebSocket address in `CONFIGURED_SERVER` near the top of `coop.js` (for example `wss://neon-purge-coop.onrender.com/ws`), or share links like `https://your-site/?server=wss://your-server/ws`. On a static page with no server configured, the Squad Hub shows a **Connect to the adventure server** box where players can paste the address.
-- `ws://` only works on local/LAN pages served over `http://`. Public HTTPS pages must use a `wss://` server URL.
-
-### Server environment variables
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `PORT` | `8080` | HTTP + WebSocket port |
-| `HOST` | `0.0.0.0` | Bind address |
-| `DATA_DIR` | `./data` | Folder for `store.json` |
-| `STORE_FILE` | `$DATA_DIR/store.json` | Full path to the pilot/friends store |
-
-HTTP endpoints: `/` (game), `/health` (JSON status), `/api/info` (open rooms summary), `/ws` (WebSocket). Server internals, source files like `server.js`, and `data/` are never served over HTTP.
-
 ## Files
 
 ```
-index.html              Markup: HUD, menus, Squad Hub, overlays
-style.css               Layout, themes, responsive rules and co-op hub styling
-game.js                 Client game loop, modes, bosses, campaign, duel engine, co-op client rendering/input
-coop.js                 Live client: pilot callsign linking, friends, invites, lobbies, Squad Hub UI
-coop-sim.js             Authoritative server-side co-op simulation (40 Hz tick, 20 Hz snapshots)
-server.js               HTTP static server + WebSocket backend (pilots, friends, presence, squads, matchmaking)
-online.js               Supabase auth, cloud save, leaderboard and ranked matchmaking client
+index.html              Markup: HUD, menus, Co-op Rooms hub, overlays
+style.css               Layout, themes, responsive rules and Co-op Rooms styling
+game.js                 Client game loop, modes, bosses, campaign, duel engine, co-op rendering/input
+coop.js                 Co-op Rooms: Supabase Realtime signaling, WebRTC data channels, host simulation manager, room hub UI
+coop-sim.js             Shared authoritative co-op simulation (40 Hz tick, 13.3 Hz snapshots) exported as window.NeonCoopSim
+online.js               Supabase auth, cloud save, leaderboard, ranked matchmaking client and shared Realtime client
 vendor/supabase.min.js  Supabase JS client used by online.js
-tests/server.test.js    Unit + integration checks for the simulation and live server (`npm test`)
-package.json            Node dependencies + scripts
-render.yaml / Procfile  One-click style deployment configs
-data/store.json         Runtime pilot + friend store (created automatically, git-ignored)
 ```
 
 ## Updating the live static site
@@ -149,4 +96,4 @@ git commit -m "Describe your change"
 git push
 ```
 
-GitHub Pages updates in about 30 to 60 seconds (use `Ctrl+F5` if assets are cached). Remember that GitHub Pages alone cannot run WebSockets — deploy `server.js` (Render config included) for online co-op and friends.
+GitHub Pages updates in about 30 to 60 seconds (use `Ctrl+F5` if assets are cached). The co-op room matching relies on the Supabase project already configured in `online.js`; no extra hosting, environment variables or server URLs are needed.

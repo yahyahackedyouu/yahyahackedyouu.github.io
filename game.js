@@ -17,9 +17,9 @@
   // Difficulty pass: sturdier enemies and a slower level-up curve (also mirrored in coop-sim.js).
   const ENEMY_HP_SCALE = 1.7;
   const BOSS_HP_SCALE = 1.45;
-  const COOP_SLOT_COLORS = ['#3df5ff', '#ffc83d', '#c29bff', '#9cff7a'];
-  const COOP_INPUT_INTERVAL = 1 / 30;
-  const COOP_INTERP_DELAY = 80;
+  const COOP_SLOT_COLORS = ['#3df5ff', '#ffc83d', '#c29bff', '#9cff7a', '#ff8a7a', '#ff6bd6', '#7aa7ff', '#ffe066', '#5ff2c8'];
+  const COOP_INPUT_INTERVAL = 1 / 20;
+  const COOP_INTERP_DELAY = 140;
   const STORAGE_BEST = 'neonpurge.best.v2';
   const STORAGE_MUTE = 'neonpurge.muted.v1';
   const STORAGE_SETTINGS = 'neonpurge.settings.v1';
@@ -3760,9 +3760,12 @@
   }
 
   function shipHullColors(col) {
-    if (col === '#ffc83d') return ['#3b2c0b', '#6e5314', '#1d1808'];
+    if (col === '#ffc83d' || col === '#ffe066') return ['#3b2c0b', '#6e5314', '#1d1808'];
     if (col === '#c29bff') return ['#271a3e', '#463277', '#150f24'];
-    if (col === '#9cff7a') return ['#183114', '#315c25', '#0d1b0b'];
+    if (col === '#9cff7a' || col === '#5ff2c8') return ['#183114', '#315c25', '#0d1b0b'];
+    if (col === '#ff8a7a') return ['#3a1714', '#6e2c26', '#1f0d0b'];
+    if (col === '#ff6bd6') return ['#3a1236', '#6d2867', '#1f0b1c'];
+    if (col === '#7aa7ff') return ['#12264a', '#294e8f', '#0b1730'];
     return ['#0b2746', '#0f4468', '#0b1c38'];
   }
 
@@ -4774,6 +4777,7 @@
   window.__neonCoopBridge = {
     openHub: openSquadHub,
     closeHub: closeSquadHub,
+    openAccount: (ret) => openAccountModal(ret || 'squad'),
     toast: (kicker, title, detail, accent, duration) => showToast(kicker, title, detail, accent, duration),
     frame: () => settings.frame,
   };
@@ -4796,6 +4800,12 @@
   function closeSquadHub() {
     if (game.state !== 'squad') return;
     Sound.play('ui');
+    if (window.NeonNet && window.NeonNet.leaveRoom) {
+      try {
+        const p = window.NeonNet.leaveRoom();
+        if (p && p.catch) p.catch(() => {});
+      } catch (err) { /* ignore */ }
+    }
     goMenu();
   }
 
@@ -4834,7 +4844,7 @@
       if (p && p.catch) p.catch(() => {});
     }
     openSquadHub();
-    if (noticeMessage) showToast('SQUAD LINK', 'Squad disconnected', noticeMessage, '#ff4d6d', 3600);
+    if (noticeMessage) showToast('ROOM LINK', 'Left the co-op room', noticeMessage, '#ff4d6d', 3600);
   }
 
   function onCoopRoomUpdate(room) {
@@ -4855,7 +4865,7 @@
           hideCoopLevelUpUi();
           if (ui.coopRoster) ui.coopRoster.hidden = true;
           openSquadHub();
-          showToast('SQUAD LINK', 'Squad link closed', 'You are no longer in that squad.', '#ff4d6d', 3400);
+          showToast('ROOM LINK', 'Room closed', 'You are no longer in that room.', '#ff4d6d', 3400);
         }
       } else {
         coop.room = room;
@@ -4869,7 +4879,7 @@
       hideCoopLevelUpUi();
       if (ui.coopRoster) ui.coopRoster.hidden = true;
       openSquadHub();
-      showToast('CONNECTION LOST', 'Squad link dropped', 'Reconnect in the Squad Hub, then jump back into Quick Play or a party.', '#ff4d6d', 4200);
+      showToast('CONNECTION LOST', 'Room connection dropped', 'Create a new room or join with a code to play again.', '#ff4d6d', 4200);
     }
   }
 
@@ -5535,7 +5545,7 @@
     const queued = Math.max(0, msg.queued || 0);
     ui.levelupQueue.hidden = queued <= 0;
     ui.levelupQueue.textContent = queued > 0 ? `+${queued} MORE QUEUED` : '';
-    ui.levelupSub.textContent = `Squad link active — choose fast, the fight keeps going! Level ${msg.level} pilot`;
+    ui.levelupSub.textContent = `Co-op link active — choose fast, the fight keeps going! Level ${msg.level} pilot`;
     ui.upgradeCards.innerHTML = upgradeCardsHtml(coop.levelUpChoices, (u) => Number(stacks[u.id]) || 0);
     ui.screenLevelup.scrollTop = 0;
     Sound.play('levelup');
@@ -5598,9 +5608,9 @@
     const selfMember = (result.members || []).find((m) => m.id === coop.selfId);
     const reason = result.reason || 'wipe';
     renderResultScreen({
-      kicker: '// SQUAD LINK // ADVENTURE REPORT',
+      kicker: '// ROOM REPORT // ADVENTURE COMPLETE',
       title: reason === 'wipe' ? 'SQUAD WIPED' : 'ADVENTURE ENDED',
-      sub: `SQUAD ${result.code || (coop.room && coop.room.code) || '----'} · WAVE ${pad(result.wave || 1)} · ${formatTime(result.elapsed || 0)}`,
+      sub: `ROOM ${result.code || (coop.room && coop.room.code) || '------'} · WAVE ${pad(result.wave || 1)} · ${formatTime(result.elapsed || 0)}`,
       accent: '#ff6b84', win: false,
       stats: [
         { label: 'TEAM SCORE', value: formatScore(result.score || 0), tone: 'good' },
@@ -5610,10 +5620,9 @@
         { label: 'YOUR LEVEL', value: String(selfMember ? selfMember.level : player.level) },
         { label: 'TIME', value: formatTime(result.elapsed || 0) },
       ],
-      note: 'Every pilot has to be down at once for a squad wipe. Downed pilots reboot after 6 seconds while a teammate is still flying — and clearing a wave brings the whole squad back. Tougher enemies mean sticking together matters.',
+      note: 'Every pilot has to be down at once for a squad wipe. Downed pilots reboot after 6 seconds while a teammate is still flying — and clearing a wave brings the whole squad back. Head back to the Room Hub to create a new room and share a fresh code with your friends.',
       actions: [
-        { label: 'QUICK PLAY AGAIN', primary: true, action: 'coop-again' },
-        { label: 'BACK TO SQUAD HUB', action: 'coop-hub' },
+        { label: 'BACK TO ROOM HUB', primary: true, action: 'coop-hub' },
         { label: 'MAIN MENU', action: 'menu' },
       ],
     });
@@ -5622,20 +5631,14 @@
     Sound.play('gameover');
   }
 
-  function leaveCoopResultToHub(playAgain) {
+  function leaveCoopResultToHub() {
     const Net = window.NeonNet;
     coop.resultShown = false;
     hideCoopLevelUpUi();
     openSquadHub();
     if (!Net) return;
-    if (playAgain) {
-      Net.quickPlay().catch((err) => {
-        showToast('QUICK PLAY', 'Could not start a new run', (err && err.message) || String(err), '#ff4d6d', 3400);
-      });
-    } else {
-      const p = Net.leaveRoom();
-      if (p && p.catch) p.catch(() => {});
-    }
+    const p = Net.leaveRoom();
+    if (p && p.catch) p.catch(() => {});
   }
 
   /* ───────────────────────────── HUD sync ───────────────────────────── */
@@ -6192,9 +6195,7 @@
     } else if (action === 'open-ranked') {
       openRankedScreen();
     } else if (action === 'coop-hub') {
-      leaveCoopResultToHub(false);
-    } else if (action === 'coop-again') {
-      leaveCoopResultToHub(true);
+      leaveCoopResultToHub();
     } else if (action === 'menu') {
       if (game.mode === 'coop' && window.NeonNet) {
         const p = window.NeonNet.leaveRoom();
@@ -6354,6 +6355,11 @@
       setState('ranked');
       showScreen('ranked');
       renderRankedScreen();
+    } else if (ret === 'squad') {
+      setState('squad');
+      showScreen('coop');
+      if (ui.screenCoop) ui.screenCoop.scrollTop = 0;
+      if (window.NeonNet && window.NeonNet.openHub) window.NeonNet.openHub();
     } else {
       setState('menu');
       showScreen('menu');
@@ -6417,7 +6423,12 @@
       const ret = accountReturn || 'menu';
       if (ret === 'planets') { setState('planets'); showScreen('planets'); renderPlanetScreen(); }
       else if (ret === 'ranked') { setState('ranked'); showScreen('ranked'); renderRankedScreen(); loadLeaderboard('power', true); loadLeaderboard('rating', true); }
-      else { setState('menu'); showScreen('menu'); renderMenuMeta(); }
+      else if (ret === 'squad') {
+        setState('squad');
+        showScreen('coop');
+        if (ui.screenCoop) ui.screenCoop.scrollTop = 0;
+        if (window.NeonNet && window.NeonNet.openHub) window.NeonNet.openHub();
+      } else { setState('menu'); showScreen('menu'); renderMenuMeta(); }
       const pilot = online.profile ? online.profile.pilot_name : 'Pilot';
       showToast('PILOT LINKED', pilot, 'Cloud saves and online rank are active.', '#3df5ff', 2800);
     } catch (err) {
