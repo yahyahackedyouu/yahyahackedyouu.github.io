@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#050812">
   <meta name="description" content="NEON PURGE is a fast top-down 2D arena shooter with desktop and phone controls, giant bosses, rotating contracts and endless waves. Free in your browser.">
-  <meta property="og:title" content="NEON PURGE — 2D Arena Shooter">
-  <meta property="og:description" content="Outrun the swarm, topple giant bosses, complete contracts and stack augments. Play free on desktop or phone — no install needed.">
+  <meta property="og:title" content="NEON PURGE | 2D Arena Shooter">
+  <meta property="og:description" content="Outrun the swarm, topple giant bosses, complete contracts and stack augments. Free to play on desktop and phone. No install needed.">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary">
-  <title>NEON PURGE — 2D Arena Shooter</title>
+  <title>NEON PURGE | 2D Arena Shooter</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050a16'/%3E%3Cpath d='M55 32 17 51l9-19-9-19z' fill='%233df5ff'/%3E%3Cpath d='M37 30 24 37l5-7-5-7z' fill='%23ff4d6d'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -94,7 +94,7 @@
     <div id="mission-ticker" class="mission-ticker" aria-label="Active contract">
       <span class="ticker-tag" id="ticker-tag">CONTRACT</span>
       <div class="ticker-body">
-        <div class="ticker-top"><strong id="ticker-title">—</strong><span id="ticker-prog">0/0</span></div>
+        <div class="ticker-top"><strong id="ticker-title">...</strong><span id="ticker-prog">0/0</span></div>
         <i class="ticker-bar"><b id="ticker-fill"></b></i>
       </div>
     </div>
@@ -139,6 +139,7 @@
 
   <!-- ─────────────────────────── TOAST FEED ─────────────────────────── -->
   <div id="toasts" class="toast-stack" aria-live="polite"></div>
+  <div id="mobile-note" class="mobile-note" hidden aria-live="polite"><span id="mobile-note-kicker" class="mobile-note-kicker"></span><b id="mobile-note-title" class="mobile-note-title"></b></div>
 
   <!-- ─────────────────────────── WAVE BANNER ─────────────────────────── -->
   <div id="banner" class="banner" role="status" aria-live="polite" hidden>
@@ -159,7 +160,7 @@
           <span class="logo-main" data-text="//PURGE"><span class="logo-slash">//</span>PURGE</span>
         </h1>
         <p class="menu-tagline">The grid is overrun. <strong>Light it up.</strong></p>
-        <p class="menu-desc">A fast top-down arena shooter. Outrun the swarm, shred everything that moves, and chain kills into a score worth bragging about. Every wave makes you deadlier — if you live long enough to choose.</p>
+        <p class="menu-desc">A fast top-down arena shooter. Outrun the swarm, shred everything that moves, and chain kills into a score worth bragging about. Every wave makes you deadlier. Stay alive long enough to choose.</p>
 
         <div class="menu-actions">
           <button id="btn-start" class="btn btn-primary btn-lg" type="button">
@@ -182,17 +183,17 @@
               <strong>VANGUARD</strong><span>Balanced · +10% XP</span>
             </button>
             <button class="frame-btn" type="button" role="radio" aria-checked="false" data-frame="striker" style="--frame-color:#ffc83d">
-              <strong>STRIKER</strong><span>+15% fire rate · +12% speed · −20 HP</span>
+              <strong>STRIKER</strong><span>+15% fire rate · +12% speed · -20 HP</span>
             </button>
             <button class="frame-btn" type="button" role="radio" aria-checked="false" data-frame="bulwark" style="--frame-color:#b48cff">
-              <strong>JUGGERNAUT</strong><span>+40 HP · +18% damage · −8% speed</span>
+              <strong>JUGGERNAUT</strong><span>+40 HP · +18% damage · -8% speed</span>
             </button>
           </div>
         </div>
 
         <div class="daily-card" id="menu-daily">
           <div class="daily-head"><span class="daily-tag">DAILY DIRECTIVE</span><span id="daily-state">TODAY</span></div>
-          <div class="daily-main"><strong id="daily-title">—</strong><span id="daily-prog">0 / 0</span></div>
+          <div class="daily-main"><strong id="daily-title">Today's directive</strong><span id="daily-prog">0 / 0</span></div>
           <p id="daily-desc">Loading today's directive…</p>
           <i class="daily-bar"><b id="daily-fill"></b></i>
         </div>
@@ -323,6 +324,10 @@
         <button id="btn-options-pause" class="btn btn-ghost" type="button">OPTIONS</button>
         <button id="btn-restart-pause" class="btn btn-ghost" type="button">RESTART RUN</button>
         <button id="btn-quit" class="btn btn-quiet" type="button">QUIT TO MENU</button>
+      </div>
+      <div class="pause-contracts" id="pause-contracts">
+        <div class="pause-contracts-head"><span>CONTRACTS</span><b id="pause-contracts-count">0 DONE</b></div>
+        <div class="pause-contracts-list" id="pause-contracts-list"></div>
       </div>
       <div class="modal-controls">
         <span class="desktop-only"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>

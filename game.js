@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   NEON PURGE — a 2D top-down arena shooter
+   NEON PURGE: a 2D top-down arena shooter
    Pure Canvas 2D + Web Audio. No build step, no dependencies.
    ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -96,7 +96,7 @@
     try {
       localStorage.setItem(STORAGE_BEST, String(Math.floor(v)));
     } catch (err) {
-      /* storage unavailable — no problem */
+      /* storage unavailable, no problem */
     }
   }
   function loadMuted() {
@@ -201,11 +201,11 @@
       apply(p) { p.xpGain += 0.1; },
     },
     striker: {
-      id: 'striker', name: 'STRIKER', color: '#ffc83d', desc: '+15% fire rate · +12% speed · −20 HP',
+      id: 'striker', name: 'STRIKER', color: '#ffc83d', desc: '+15% fire rate · +12% speed · -20 HP',
       apply(p) { p.fireRate *= 1.15; p.speed *= 1.12; p.maxHp = Math.max(40, p.maxHp - 20); p.hp = p.maxHp; },
     },
     bulwark: {
-      id: 'bulwark', name: 'JUGGERNAUT', color: '#b48cff', desc: '+40 HP · +18% damage · −8% speed',
+      id: 'bulwark', name: 'JUGGERNAUT', color: '#b48cff', desc: '+40 HP · +18% damage · -8% speed',
       apply(p) { p.maxHp += 40; p.hp = p.maxHp; p.damage *= 1.18; p.speed *= 0.92; },
     },
   };
@@ -389,7 +389,8 @@
     btnOptionsHud: $('btn-options-hud'), buffChip: $('buff-chip'), buffTimer: $('buff-timer'),
     missionPanel: $('mission-panel'), missionList: $('mission-list'), missionCount: $('mission-count'),
     missionTicker: $('mission-ticker'), tickerTag: $('ticker-tag'), tickerTitle: $('ticker-title'), tickerProg: $('ticker-prog'), tickerFill: $('ticker-fill'),
-    toasts: $('toasts'),
+    toasts: $('toasts'), mobileNote: $('mobile-note'), mobileNoteKicker: $('mobile-note-kicker'), mobileNoteTitle: $('mobile-note-title'),
+    pauseContractsList: $('pause-contracts-list'), pauseContractsCount: $('pause-contracts-count'),
     touchControls: $('touch-controls'), btnDashTouch: $('btn-dash-touch'), touchDashRing: $('touch-dash-ring'),
     banner: $('banner'), bannerKicker: $('banner-kicker'), bannerTitle: $('banner-title'), bannerSub: $('banner-sub'),
     screenMenu: $('screen-menu'), menuBest: $('menu-best'), btnStart: $('btn-start'), btnOptionsMenu: $('btn-options-menu'),
@@ -789,6 +790,7 @@
   let bestScore = loadBest();
   let menuTime = 0;
   let bannerTimer = 0;
+  let mobileNoteTimer = 0;
   let lastFrame = performance.now();
   const hudCache = {};
 
@@ -852,17 +854,25 @@
   function viewW() { return view.worldW || view.w; }
   function viewH() { return view.worldH || view.h; }
 
+  function cameraPadX() {
+    const z = view.zoom || 1;
+    return Math.max(0, Math.min(viewW() * 0.3, 110 / z));
+  }
+  function cameraPadY() {
+    const z = view.zoom || 1;
+    return Math.max(0, Math.min(viewH() * 0.34, 200 / z));
+  }
   function clampCamX(x) {
     const w = viewW();
-    const min = -CAMERA_MARGIN;
-    const max = WORLD.w - w + CAMERA_MARGIN;
+    const min = -cameraPadX();
+    const max = WORLD.w - w + cameraPadX();
     if (min > max) return (WORLD.w - w) / 2;
     return clamp(x, min, max);
   }
   function clampCamY(y) {
     const h = viewH();
-    const min = -CAMERA_MARGIN;
-    const max = WORLD.h - h + CAMERA_MARGIN;
+    const min = -cameraPadY();
+    const max = WORLD.h - h + cameraPadY();
     if (min > max) return (WORLD.h - h) / 2;
     return clamp(y, min, max);
   }
@@ -870,11 +880,13 @@
     let lookX = Math.cos(p.angle) * 34;
     let lookY = Math.sin(p.angle) * 34;
     // During a boss fight, keep both the pilot and the giant boss in frame.
+    // The shift is capped by screen size so the pilot never slides under the HUD.
     if (game && game.boss && !game.boss.dead && game.state === 'playing') {
       const dx = game.boss.x - p.x;
       const dy = game.boss.y - p.y;
       const d = Math.hypot(dx, dy) || 1;
-      const shift = Math.min(200, d * 0.55);
+      const shiftCap = Math.min(viewW() * 0.18, viewH() * 0.14, 190);
+      const shift = Math.min(shiftCap, d * 0.55);
       lookX = (dx / d) * shift;
       lookY = (dy / d) * shift;
     }
@@ -894,6 +906,7 @@
     view.h = Math.max(1, window.innerHeight);
     view.dpr = Math.min(2, window.devicePixelRatio || 1);
     setInputProfile(detectInputMode());
+    document.body.classList.toggle('compact-ui', inputMode === 'touch' || view.w <= 600);
     view.zoom = inputMode === 'touch' ? clamp(Math.min(view.w, view.h) / 720, 0.64, 1) : 1;
     view.worldW = view.w / view.zoom;
     view.worldH = view.h / view.zoom;
@@ -962,9 +975,34 @@
     } catch (err) { /* ignore */ }
   }
 
-  /* ───────────────────────────── Toasts ───────────────────────────── */
+  /* ───────────────────────────── Toasts & notices ───────────────────────────── */
+
+  function compactUiActive() {
+    return document.body.classList.contains('compact-ui') || inputMode === 'touch' || window.innerWidth <= 600;
+  }
+
+  function showMobileNote(kicker, title, accent = '#3df5ff') {
+    const el = ui.mobileNote;
+    if (!el) return;
+    window.clearTimeout(mobileNoteTimer);
+    el.style.setProperty('--note-accent', accent);
+    ui.mobileNoteKicker.textContent = kicker || '';
+    ui.mobileNoteTitle.textContent = title || '';
+    el.hidden = false;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+    mobileNoteTimer = window.setTimeout(() => {
+      el.classList.remove('show');
+      mobileNoteTimer = window.setTimeout(() => { el.hidden = true; }, 260);
+    }, 1700);
+  }
 
   function showToast(kicker, title, detail, accent = '#3df5ff', duration = 2800) {
+    if (compactUiActive()) {
+      showMobileNote(kicker, title, accent);
+      return;
+    }
     if (!ui.toasts) return;
     while (ui.toasts.children.length >= 3) ui.toasts.firstElementChild.remove();
     const el = document.createElement('div');
@@ -1015,7 +1053,7 @@
     const prog = Math.min(daily.progress, def.goal);
     const pct = clamp(daily.progress / def.goal, 0, 1) * 100;
     ui.dailyTitle.textContent = def.title;
-    ui.dailyDesc.textContent = def.claimed ? `${def.desc(def.goal)} — cache claimed. Come back tomorrow.` : `${def.desc(def.goal)} · ${def.reward}`;
+    ui.dailyDesc.textContent = def.claimed ? `${def.desc(def.goal)}. Cache claimed, come back tomorrow.` : `${def.desc(def.goal)} · ${def.reward}`;
     ui.dailyProg.textContent = `${formatScore(prog)} / ${formatScore(def.goal)}`;
     ui.dailyFill.style.width = pct.toFixed(1) + '%';
     ui.dailyState.textContent = daily.claimed ? 'CLAIMED' : 'ACTIVE';
@@ -1171,7 +1209,7 @@
     m.replaceTimer = 2.1;
     game.missionsCompleted += 1;
     grantMissionReward(m.reward);
-    addFloater(player.x, player.y - 48, `CONTRACT CLEAR · ${m.title}`, '#ffd166', 16, { life: 1.2, vy: -44, vx: 0 });
+    if (!compactUiActive()) addFloater(player.x, player.y - 48, `CONTRACT CLEAR · ${m.title}`, '#ffd166', 16, { life: 1.2, vy: -44, vx: 0 });
     showToast('CONTRACT COMPLETE', m.title, rewardLabel(m.reward), '#ffd166', 3200);
     haptic([18, 35, 24]);
     Sound.play('upgrade');
@@ -1976,7 +2014,7 @@
   async function shareScore() {
     if (!game) return;
     const diff = DIFFICULTIES[settings.difficulty] || DIFFICULTIES.pilot;
-    const text = `I scored ${formatScore(game.score)} on Wave ${Math.max(1, game.wave)} in NEON PURGE (${diff.label}) — ${game.missionsCompleted || 0} contracts cleared. Beat it: ${window.location.href.split('#')[0]}`;
+    const text = `I scored ${formatScore(game.score)} on Wave ${Math.max(1, game.wave)} in NEON PURGE (${diff.label}). Contracts cleared: ${game.missionsCompleted || 0}. Beat it: ${window.location.href.split('#')[0]}`;
     let copied = false;
     // Native share sheet on phones; desktop copies a ready-to-paste challenge.
     if (inputMode === 'touch' && navigator.share) {
@@ -2359,7 +2397,7 @@
     // Aim + fire: touch stick > mouse (when present) > auto-aim assist fallback.
     const touchAiming = touch.aiming && Math.hypot(touch.aimX, touch.aimY) > 0.15;
     const nowMs = performance.now();
-    const mouseDriven = mouse.down || nowMs - (mouse.recentAt || 0) < 2200;
+    const mouseDriven = mouse.down || (mouse.recentAt > 0 && nowMs - mouse.recentAt < 2200);
     let firing = false;
     const aimWithMouse = () => {
       const mwx = camera.x + mouse.x / view.zoom;
@@ -3625,7 +3663,7 @@
     ctx.restore();
 
     drawScreenFx(t);
-    const mouseVisible = mouse.down || performance.now() - (mouse.recentAt || 0) < 2200;
+    const mouseVisible = mouse.down || (mouse.recentAt > 0 && performance.now() - mouse.recentAt < 2200);
     if (game.state === 'playing' && mouse.inside && !mouse.overUI && (inputMode !== 'touch' || mouseVisible)) drawCrosshair(t);
   }
 
@@ -3747,7 +3785,9 @@
   function showBanner(opts) {
     clearTimeout(bannerTimer);
     const b = ui.banner;
-    const duration = opts.duration || 2300;
+    const rawDuration = opts.duration || 2300;
+    // Phones get a short, unobtrusive callout instead of a long overlay.
+    const duration = compactUiActive() ? Math.min(rawDuration, 1500) : rawDuration;
     b.hidden = false;
     b.className = 'banner' + (opts.variant ? ' ' + opts.variant : '');
     b.style.setProperty('--banner-accent', opts.accent || '#3df5ff');
@@ -3797,6 +3837,18 @@
     lastFrame = performance.now();
   }
 
+  function renderPauseContracts() {
+    if (!ui.pauseContractsList) return;
+    ui.pauseContractsCount.textContent = `${game.missionsCompleted || 0} DONE`;
+    ui.pauseContractsList.innerHTML = game.missions.map((m) => {
+      const pct = m.completed ? 100 : clamp(m.progress / m.goal, 0, 1) * 100;
+      const prog = m.completed ? 'CLEAR' : `${Math.floor(Math.min(m.progress, m.goal))}/${m.goal}`;
+      return `<div class="pause-contract${m.completed ? ' done' : ''}" style="--m-color:${m.color}">` +
+        `<div class="pause-contract-top"><strong>${m.title}</strong><span>${prog}</span></div>` +
+        `<p>${m.desc}</p><i><b style="width:${pct.toFixed(0)}%"></b></i></div>`;
+    }).join('');
+  }
+
   function openPause() {
     if (game.state !== 'playing') return;
     mouse.down = false;
@@ -3804,6 +3856,7 @@
     Sound.play('ui');
     setState('paused');
     showScreen('pause');
+    renderPauseContracts();
   }
 
   function resumeGame() {
@@ -3853,7 +3906,7 @@
     const queued = Math.max(0, game.pendingLevelUps - 1);
     ui.levelupQueue.hidden = queued <= 0;
     ui.levelupQueue.textContent = queued > 0 ? `+${queued} MORE QUEUED` : '';
-    ui.levelupSub.textContent = `Install one augment to continue — Level ${player.level} pilot`;
+    ui.levelupSub.textContent = `Install one augment to continue. Level ${player.level} pilot`;
     ui.upgradeCards.innerHTML = choices.map((u, i) => {
       const stack = player.up[u.id] || 0;
       const nextTier = Math.min(stack + 1, u.max);
