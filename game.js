@@ -18,6 +18,7 @@
   const STORAGE_MUTE = 'neonpurge.muted.v1';
   const STORAGE_SETTINGS = 'neonpurge.settings.v1';
   const STORAGE_DAILY = 'neonpurge.daily.v1';
+  const STORAGE_CAMPAIGN = 'neonpurge.campaign.v1';
   const DEFAULT_SETTINGS = {
     input: 'auto', difficulty: 'pilot', assist: 'auto', leftHanded: false, stickSize: 'md',
     shake: 'full', damageNumbers: true, volume: 80, frame: 'vanguard',
@@ -43,6 +44,7 @@
     return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
   };
   const stripTags = (html) => html.replace(/<[^>]*>/g, '');
+  const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
   const roman = (n) => ROMAN[Math.max(0, Math.min(ROMAN.length - 1, Math.floor(n) - 1))] || String(n);
 
@@ -160,6 +162,60 @@
     } catch (err) { /* ignore */ }
   }
 
+  function defaultCampaign() {
+    return {
+      credits: 0,
+      upgrades: { hull: 0, cannon: 0, rapid: 0, engine: 0, phase: 0, salvage: 0 },
+      planet: 1,
+      progress: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+      totalKills: 0,
+      rating: 1000,
+      wins: 0,
+      losses: 0,
+    };
+  }
+  function sanitizeCampaign(raw) {
+    const out = defaultCampaign();
+    if (!raw || typeof raw !== 'object') return out;
+    out.credits = Math.max(0, Math.min(1e9, Math.round(Number(raw.credits) || 0)));
+    const u = raw.upgrades && typeof raw.upgrades === 'object' ? raw.upgrades : {};
+    for (const def of SHIP_UPGRADES) out.upgrades[def.id] = clamp(Math.round(Number(u[def.id]) || 0), 0, def.max);
+    out.planet = clamp(Math.round(Number(raw.planet) || 1), 1, PLANETS.length);
+    const pr = raw.progress && typeof raw.progress === 'object' ? raw.progress : {};
+    for (const p of PLANETS) out.progress[p.id] = clamp(Math.round(Number(pr[p.id]) || 0), 0, 5);
+    out.totalKills = Math.max(0, Math.min(1e9, Math.round(Number(raw.totalKills) || 0)));
+    out.rating = clamp(Math.round(Number(raw.rating) || 1000), 100, 9000);
+    out.wins = Math.max(0, Math.round(Number(raw.wins) || 0));
+    out.losses = Math.max(0, Math.round(Number(raw.losses) || 0));
+    return out;
+  }
+  function loadCampaign() {
+    try {
+      return sanitizeCampaign(JSON.parse(localStorage.getItem(STORAGE_CAMPAIGN) || 'null'));
+    } catch (err) {
+      return defaultCampaign();
+    }
+  }
+  function campaignSavePayload(c = campaign) {
+    return {
+      credits: Math.round(c.credits),
+      upgrades: { ...c.upgrades },
+      planet: c.planet,
+      progress: { ...c.progress },
+      totalKills: c.totalKills || 0,
+    };
+  }
+  function saveCampaignLocal() {
+    try {
+      localStorage.setItem(STORAGE_CAMPAIGN, JSON.stringify({
+        ...campaignSavePayload(),
+        rating: campaign.rating,
+        wins: campaign.wins,
+        losses: campaign.losses,
+      }));
+    } catch (err) { /* ignore */ }
+  }
+
   /* ───────────────────────────── Game data ───────────────────────────── */
 
   const ENEMY_TYPES = {
@@ -213,15 +269,15 @@
   const DIFFICULTIES = {
     recruit: {
       label: 'RECRUIT', enemyHp: 0.82, enemyDmg: 0.7, enemySpeed: 0.94, count: 0.86, scoreMult: 0.85,
-      desc: 'Softer hostiles and thinner waves. Learn the grid.',
+      desc: 'Endless: softer hostiles and thinner waves.',
     },
     pilot: {
       label: 'PILOT', enemyHp: 1, enemyDmg: 1, enemySpeed: 1, count: 1, scoreMult: 1,
-      desc: 'Standard NEON PURGE experience.',
+      desc: 'Endless: standard difficulty.',
     },
     nightmare: {
       label: 'NIGHTMARE', enemyHp: 1.28, enemyDmg: 1.25, enemySpeed: 1.08, count: 1.18, scoreMult: 1.5,
-      desc: 'Tougher, faster, denser waves. Score ×1.5.',
+      desc: 'Endless: tougher, faster, denser waves. Score x1.5.',
     },
   };
 
@@ -366,6 +422,41 @@
     { id: 'contracts', title: 'CONTRACT HUNTER', event: 'contract', goal: 5, desc: (g) => `Complete ${g} contracts today`, reward: '+1,000 score · full repair · overdrive' },
   ];
 
+  /* ───────────────────────────── Planets & ship progression ───────────────────────────── */
+
+  const PLANETS = [
+    { id: 1, name: 'KELVAR-9', subtitle: 'Scorched Frontier', color: '#ff9a4d', glow: '#ffd166', boss: 'colossus', desc: 'Rust deserts and broken salvage yards. A good place to learn the guns.' },
+    { id: 2, name: 'CRYON-4', subtitle: 'Frozen Relay', color: '#3df5ff', glow: '#9bf8ff', boss: 'boss', desc: 'A frozen comms array guarded by old defense machines.' },
+    { id: 3, name: 'VERDANT-7', subtitle: 'Hive Overgrowth', color: '#8cff6b', glow: '#b7ff9e', boss: 'hive', desc: 'A jungle relay crawling with hive drones and thick armor.' },
+    { id: 4, name: 'PYRA PRIME', subtitle: 'Cinder Forge', color: '#ff4d6d', glow: '#ff9a5c', boss: 'colossus', desc: 'An active forge world with heavy grids and a siege colossus.' },
+    { id: 5, name: 'NEXUS ZERO', subtitle: 'Machine Throne', color: '#b48cff', glow: '#d9c7ff', boss: 'hive', desc: 'The heart of the swarm. Only a fully built ship survives here.' },
+  ];
+  const planetById = (id) => PLANETS[clamp((id | 0) - 1, 0, PLANETS.length - 1)];
+
+  const SHIP_UPGRADES = [
+    { id: 'hull', name: 'HULL PLATING', tag: 'SURVIVAL', color: '#7dffb0', baseCost: 55, max: 12, desc: '+15 max integrity per tier.' },
+    { id: 'cannon', name: 'PLASMA CANNON', tag: 'FIREPOWER', color: '#ff9a5c', baseCost: 65, max: 12, desc: '+7% shot damage per tier.' },
+    { id: 'rapid', name: 'RAPID LOADER', tag: 'FIREPOWER', color: '#3df5ff', baseCost: 65, max: 10, desc: '+4.5% fire rate per tier.' },
+    { id: 'engine', name: 'ION ENGINE', tag: 'MOBILITY', color: '#b48cff', baseCost: 50, max: 8, desc: '+3.5% move speed per tier.' },
+    { id: 'phase', name: 'PHASE COILS', tag: 'MOBILITY', color: '#6e9bff', baseCost: 65, max: 6, desc: '-4% Phase Dash cooldown per tier.' },
+    { id: 'salvage', name: 'SALVAGE RIG', tag: 'UTILITY', color: '#ffd166', baseCost: 80, max: 6, desc: '+8% credits from planet kills per tier.' },
+  ];
+  const POWER_WEIGHTS = { hull: 8, cannon: 12, rapid: 12, engine: 8, phase: 8, salvage: 6 };
+  const RANKED_STAKES = [50, 150, 400];
+  const DUEL_RADIUS = 286;
+  const DUEL_TIME = 45;
+
+  const BOT_PILOTS = [
+    { id: 'bot-rook-7', pilot_name: 'Rook-7', rating: 860, power: 156, frame: 'vanguard', planet: 1, level: 4, is_bot: true, upgrades: { hull: 2, cannon: 2, rapid: 1, engine: 1, phase: 0, salvage: 0 } },
+    { id: 'bot-mira-vex', pilot_name: 'Mira Vex', rating: 940, power: 191, frame: 'striker', planet: 1, level: 5, is_bot: true, upgrades: { hull: 1, cannon: 2, rapid: 2, engine: 2, phase: 0, salvage: 0 } },
+    { id: 'bot-bolt-12', pilot_name: 'Bolt-12', rating: 1010, power: 212, frame: 'striker', planet: 2, level: 2, is_bot: true, upgrades: { hull: 2, cannon: 3, rapid: 3, engine: 2, phase: 1, salvage: 0 } },
+    { id: 'bot-warden-k', pilot_name: 'Warden K', rating: 1075, power: 218, frame: 'bulwark', planet: 2, level: 4, is_bot: true, upgrades: { hull: 4, cannon: 3, rapid: 2, engine: 1, phase: 1, salvage: 0 } },
+    { id: 'bot-nyx', pilot_name: 'Nyx', rating: 1150, power: 274, frame: 'vanguard', planet: 3, level: 2, is_bot: true, upgrades: { hull: 4, cannon: 4, rapid: 4, engine: 3, phase: 2, salvage: 1 } },
+    { id: 'bot-forge', pilot_name: 'Forge', rating: 1230, power: 274, frame: 'bulwark', planet: 3, level: 5, is_bot: true, upgrades: { hull: 5, cannon: 5, rapid: 3, engine: 2, phase: 2, salvage: 1 } },
+    { id: 'bot-vanta', pilot_name: 'Vanta', rating: 1320, power: 326, frame: 'striker', planet: 4, level: 3, is_bot: true, upgrades: { hull: 4, cannon: 6, rapid: 5, engine: 4, phase: 3, salvage: 1 } },
+    { id: 'bot-overlord-zero', pilot_name: 'Overlord Zero', rating: 1420, power: 380, frame: 'vanguard', planet: 5, level: 2, is_bot: true, upgrades: { hull: 6, cannon: 7, rapid: 6, engine: 4, phase: 4, salvage: 2 } },
+  ];
+
   const WAVE_FLAVOR = [
     'CLEAR THE ZONE', 'MORE HOSTILES INBOUND', 'KEEP MOVING', 'HOLD THE LINE',
     'THREAT LEVEL RISING', 'THEY JUST KEEP COMING', 'STAY SHARP, PILOT',
@@ -404,6 +495,24 @@
     screenOptions: $('screen-options'), optInput: $('opt-input'), optInputDesc: $('opt-input-desc'), optDifficulty: $('opt-difficulty'), optDifficultyDesc: $('opt-difficulty-desc'),
     optAssist: $('opt-assist'), optStickSize: $('opt-sticksize'), optShake: $('opt-shake'), optVolume: $('opt-volume'), optVolumeVal: $('opt-volume-val'),
     optLeftHanded: $('opt-lefthanded'), optDamage: $('opt-damage'), btnOptionsBack: $('btn-options-back'), btnOptionsReset: $('btn-options-reset'),
+    pauseInfoTitle: $('pause-info-title'), pauseControls: $('pause-controls'), controlsHint: $('hud-controls-hint'),
+    accountDot: $('account-dot'), accountKicker: $('account-kicker'), accountName: $('account-name'), btnAccount: $('btn-account'),
+    btnModePlanets: $('btn-mode-planets'), btnModeRanked: $('btn-mode-ranked'), btnModeEndless: $('btn-mode-endless'), btnLeaderboardMenu: $('btn-leaderboard-menu'),
+    modePlanetsSub: $('mode-planets-sub'), modeRankedSub: $('mode-ranked-sub'), modeEndlessSub: $('mode-endless-sub'),
+    campaignPanel: $('campaign-panel'), campaignPanelPlanet: $('campaign-panel-planet'), campaignPanelLevel: $('campaign-panel-level'),
+    campaignPanelWave: $('campaign-panel-wave'), campaignPanelEarned: $('campaign-panel-earned'), campaignPanelBank: $('campaign-panel-bank'), campaignPanelFill: $('campaign-panel-fill'),
+    screenAccount: $('screen-account'), accountTitle: $('account-title'), accountSub: $('account-sub'), accountForms: $('account-forms'), accountSigned: $('account-signed'),
+    tabSignin: $('tab-signin'), tabSignup: $('tab-signup'), accountForm: $('account-form'), fieldPilot: $('field-pilot'), accName: $('acc-name'), accEmail: $('acc-email'), accPassword: $('acc-password'),
+    accountError: $('account-error'), btnAccountSubmit: $('btn-account-submit'), btnAccountClose: $('btn-account-close'), accountPilot: $('account-pilot'), accountSyncNote: $('account-sync-note'),
+    btnAccountSignout: $('btn-account-signout'), btnAccountDone: $('btn-account-done'),
+    screenPlanets: $('screen-planets'), btnPlanetsBack: $('btn-planets-back'), planetsCredits: $('planets-credits'), btnPlanetsAccount: $('btn-planets-account'),
+    planetOrbs: $('planet-orbs'), planetInfo: $('planet-info'), planetLevels: $('planet-levels'), btnPlanetLaunch: $('btn-planet-launch'), planetHint: $('planet-hint'),
+    shipBayTitle: $('ship-bay-title'), shipPower: $('ship-power'), shipStats: $('ship-stats'), shipUpgradeList: $('ship-upgrade-list'),
+    screenRanked: $('screen-ranked'), btnRankedBack: $('btn-ranked-back'), rankedCredits: $('ranked-credits'), btnRankedAccount: $('btn-ranked-account'),
+    rankedRating: $('ranked-rating'), rankedRecord: $('ranked-record'), rankedRankTitle: $('ranked-rank-title'), stakeOptions: $('stake-options'), stakeDesc: $('stake-desc'),
+    rankedShip: $('ranked-ship'), btnRankedFight: $('btn-ranked-fight'), rankedGuestNote: $('ranked-guest-note'), btnRankedFullboard: $('btn-ranked-fullboard'), rankedMiniBoard: $('ranked-mini-board'),
+    screenLeaderboard: $('screen-leaderboard'), btnLeaderboardClose: $('btn-leaderboard-close'), leaderboardList: $('leaderboard-list'), leaderboardNote: $('leaderboard-note'),
+    screenResult: $('screen-result'), resultKicker: $('result-kicker'), resultTitle: $('result-title'), resultSub: $('result-sub'), resultStats: $('result-stats'), resultNote: $('result-note'), resultActions: $('result-actions'),
   };
 
   const overlayEls = {
@@ -412,7 +521,17 @@
     pause: ui.screenPause,
     gameover: ui.screenGameover,
     options: ui.screenOptions,
+    account: ui.screenAccount,
+    planets: ui.screenPlanets,
+    ranked: ui.screenRanked,
+    leaderboard: ui.screenLeaderboard,
+    result: ui.screenResult,
   };
+
+  const DEFAULT_HUD_HINT = ui.controlsHint ? ui.controlsHint.innerHTML : '';
+  const RANKED_HUD_HINT = '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE</span><span><kbd>AUTO</kbd> AIM + FIRE</span><span><kbd>SPACE</kbd> PHASE DASH</span>';
+  const DEFAULT_PAUSE_HINT = ui.pauseControls ? ui.pauseControls.innerHTML : '';
+  const RANKED_PAUSE_HINT = '<span class="desktop-only"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span><span class="desktop-only"><kbd>AUTO</kbd> Aim + fire</span><span class="desktop-only"><kbd>SPACE</kbd> Phase dash</span><span class="desktop-only"><kbd>M</kbd> Mute</span><span class="touch-only"><kbd>L-STICK</kbd> Move</span><span class="touch-only"><kbd>DASH</kbd> Phase dash</span>';
 
   /* ───────────────────────────── Sound engine ───────────────────────────── */
 
@@ -756,6 +875,19 @@
   let settings = loadSettings();
   let daily = loadDailyProgress();
   let optionsReturn = 'menu';
+  let campaign = loadCampaign();
+  let online = { available: false, user: null, profile: null, syncedAt: 0 };
+  let selectedPlanet = campaign.planet;
+  let selectedLevel = clamp((campaign.progress[selectedPlanet] || 0) + 1, 1, 5);
+  let rankedStake = 50;
+  let leaderboardSort = 'power';
+  let leaderboardRows = [];
+  let leaderboardNote = '';
+  let accountReturn = 'menu';
+  let accountMode = 'signin';
+  let syncTimer = 0;
+  let pendingSync = false;
+  let lastResult = null;
 
   const glowCache = new Map();
   function getGlow(color) {
@@ -805,6 +937,7 @@
   function createEmptyGame() {
     return {
       state: 'menu',
+      mode: 'endless', planet: 0, level: 0, totalWaves: 0, waveTotalSpawns: 1, creditsEarned: 0, levelEnding: 0, duel: null,
       wave: 0, waveActive: false, waveTimer: 0, intermission: 0,
       spawnQueue: [], spawnCursor: 0, spawnMarkers: [],
       enemies: [], bullets: [], enemyBullets: [], pickups: [], particles: [], floaters: [], shockwaves: [], ghosts: [],
@@ -823,8 +956,55 @@
       magnet: 135, xpGain: 1, dashCd: 1.5, dashTimer: 0, dashTime: 0, dashX: 1, dashY: 0,
       invuln: 0, fireTimer: 0, recoil: 0, level: 1, xp: 0, up: {},
       knockX: 0, knockY: 0, moveX: 0, moveY: 0, dead: false, thrusterAcc: 0, ghostAcc: 0,
-      scoreMult: 1, healBonus: 0, adrenaline: 0, overdrive: 0,
+      scoreMult: 1, healBonus: 0, adrenaline: 0, overdrive: 0, creditMult: 1,
     };
+  }
+
+  function shipPower(upgrades = campaign.upgrades) {
+    let power = 100;
+    for (const def of SHIP_UPGRADES) power += (upgrades[def.id] || 0) * (POWER_WEIGHTS[def.id] || 0);
+    return power;
+  }
+
+  function shipUpgradeCost(def, currentLevel) {
+    return Math.round(def.baseCost * Math.pow(1.55, currentLevel));
+  }
+
+  function roundTo(n, digits = 2) {
+    const m = Math.pow(10, digits);
+    return Math.round(n * m) / m;
+  }
+
+  function buildShipSnapshot(frameId = settings.frame, upgrades = campaign.upgrades) {
+    const p = createPlayer();
+    (FRAMES[frameId] || FRAMES.vanguard).apply(p);
+    const up = {};
+    for (const def of SHIP_UPGRADES) up[def.id] = clamp(Math.round(Number(upgrades && upgrades[def.id]) || 0), 0, def.max);
+    const maxHp = Math.round(p.maxHp + up.hull * 15);
+    const damage = roundTo(p.damage * (1 + 0.07 * up.cannon), 2);
+    const fireRate = roundTo(p.fireRate * (1 + 0.045 * up.rapid), 2);
+    const speed = Math.round(p.speed * (1 + 0.035 * up.engine));
+    const dashCd = roundTo(Math.max(0.55, p.dashCd * (1 - 0.04 * up.phase)), 2);
+    return {
+      frame: (FRAMES[frameId] || FRAMES.vanguard).id,
+      maxHp, damage, fireRate, projSpeed: 1150, speed, dashCd,
+      critChance: roundTo(p.critChance, 3), critMult: p.critMult, xpGain: roundTo(p.xpGain, 2),
+      projectiles: 1, pierce: 0, bounce: 0, power: shipPower(up), upgrades: up,
+    };
+  }
+
+  function applyShipSnapshot(p, ship) {
+    if (!ship) return;
+    p.maxHp = ship.maxHp;
+    p.hp = ship.maxHp;
+    p.damage = ship.damage;
+    p.fireRate = ship.fireRate;
+    p.speed = ship.speed;
+    p.dashCd = ship.dashCd;
+    p.critChance = ship.critChance;
+    p.critMult = ship.critMult;
+    p.xpGain = ship.xpGain;
+    p.creditMult = 1 + 0.08 * ((ship.upgrades && ship.upgrades.salvage) || 0);
   }
 
   function detectInputMode() {
@@ -839,7 +1019,8 @@
     return 'desktop';
   }
   function autoAimEnabled() {
-    return settings.assist === 'always' || (settings.assist === 'auto' && inputMode === 'touch');
+    // Aim assist is a Ranked-only rule. Planets and Endless use manual aim.
+    return !!game && game.mode === 'ranked';
   }
   function resetAllSticks() {
     for (const reset of stickResetters) reset();
@@ -877,6 +1058,11 @@
     return clamp(y, min, max);
   }
   function cameraTargetFor(p) {
+    if (game && game.mode === 'ranked' && game.duel) {
+      const cx = clampCamX(game.duel.cx - viewW() / 2);
+      const cy = clampCamY(game.duel.cy - viewH() / 2);
+      return { x: cx, y: cy };
+    }
     let lookX = Math.cos(p.angle) * 34;
     let lookY = Math.sin(p.angle) * 34;
     // During a boss fight, keep both the pilot and the giant boss in frame.
@@ -1253,6 +1439,70 @@
 
   /* ───────────────────────────── Waves ───────────────────────────── */
 
+  function planetWaveCount(level) {
+    return level >= 5 ? 3 : level >= 3 ? 4 : 3;
+  }
+
+  function campaignHpMultiplier(boss) {
+    const levelBase = [0.85, 1.12, 1.42, 1.78, 2.1][clamp(game.level - 1, 0, 4)];
+    const planetBase = 1 + (game.planet - 1) * 0.52;
+    const tiers = (campaign.upgrades.cannon || 0) + (campaign.upgrades.rapid || 0);
+    const runLevel = player ? Math.max(0, player.level - 1) : 0;
+    const powerScale = 1 + 0.045 * tiers + 0.022 * Math.min(20, runLevel);
+    return levelBase * planetBase * powerScale * (boss ? 0.86 : 1);
+  }
+
+  function campaignHitDmgMultiplier() {
+    return 1 + (game.planet - 1) * 0.045 + (game.level - 1) * 0.018;
+  }
+
+  function buildCampaignWave(wave) {
+    const planet = game.planet;
+    const level = game.level;
+    const total = game.totalWaves;
+    const pinfo = planetById(planet);
+    if (level === 5 && wave === total) {
+      const entries = [{ t: 1.55, type: pinfo.boss, elite: false }];
+      const adds = 2 + Math.min(4, planet);
+      for (let i = 0; i < adds; i++) {
+        entries.push({ t: 5.0 + i * 1.7, type: i % 2 === 0 ? 'grunt' : 'mite', elite: false });
+      }
+      return entries;
+    }
+    const count = clamp(4 + level + wave * 2 + (planet - 1), 4, 23);
+    const interval = clamp(0.78 - level * 0.055 - planet * 0.015, 0.36, 0.76);
+    const pool = [{ type: 'grunt', w: 10 }, { type: 'mite', w: 1.5 + level * 0.3 }];
+    if (level >= 2) pool.push({ type: 'spitter', w: 1.6 + planet * 0.2 });
+    if (level >= 3) pool.push({ type: 'splitter', w: 1.4 + planet * 0.15 });
+    if (level >= 4) pool.push({ type: 'brute', w: 0.7 + planet * 0.1 });
+    const entries = [];
+    let t = 0.95;
+    for (let i = 0; i < count; i++) {
+      const elite = level >= 3 && i > 0 && Math.random() < 0.03 * level + 0.015 * (planet - 1);
+      entries.push({ t, type: weightedPick(pool), elite });
+      t += interval * rand(0.72, 1.28);
+      if (i > 0 && i % 6 === 5) t += 0.8;
+    }
+    return entries;
+  }
+
+  function campaignCreditValue(enemy) {
+    const baseCr = { grunt: 4, mite: 2, spitter: 6, splitter: 8, brute: 16, boss: 140, colossus: 140, hive: 140 }[enemy.type] || 4;
+    const levelMul = 1 + (game.level - 1) * 0.15;
+    const planetMul = 1 + (game.planet - 1) * 0.6;
+    const special = enemy.boss ? 1 : enemy.elite ? 2.2 : 1;
+    return Math.max(1, Math.round(baseCr * levelMul * planetMul * special * (player.creditMult || 1)));
+  }
+
+  function awardCredits(amount, x, y, big = false) {
+    if (game.mode !== 'planet' || amount <= 0) return;
+    campaign.credits += amount;
+    game.creditsEarned += amount;
+    if (big) addFloater(x, y - 24, `+${amount} CR`, '#ffd166', 15, { life: 0.9, vy: -46 });
+    saveCampaignLocal();
+    queueCloudSync();
+  }
+
   function buildWave(wave) {
     const entries = [];
     if (wave % 5 === 0) {
@@ -1300,11 +1550,40 @@
     game.waveActive = true;
     game.waveTimer = 0;
     game.waveDamaged = false;
-    game.spawnQueue = buildWave(game.wave);
+    game.spawnQueue = game.mode === 'planet' ? buildCampaignWave(game.wave) : buildWave(game.wave);
+    game.waveTotalSpawns = Math.max(1, game.spawnQueue.length);
     game.spawnCursor = 0;
 
     trackMission('wave', game.wave, { set: true });
     progressDaily('wave', game.wave);
+
+    if (game.mode === 'planet') {
+      const pinfo = planetById(game.planet);
+      const total = game.totalWaves;
+      const bossWave = game.level === 5 && game.wave === total;
+      if (bossWave) {
+        const bossDef = ENEMY_TYPES[pinfo.boss] || ENEMY_TYPES.boss;
+        showBanner({
+          kicker: `// WARNING · ${pinfo.name} // FINAL LEVEL`,
+          title: `${bossDef.name.replace(/^THE /, '')} INBOUND`,
+          sub: 'DESTROY THE PLANET BOSS TO UNLOCK THE NEXT WORLD',
+          accent: pinfo.color, variant: 'danger', duration: 2600,
+        });
+        Sound.play('boss');
+      } else {
+        const sub = game.wave === 1
+          ? (inputMode === 'touch' ? 'LEFT STICK MOVE · RIGHT STICK AIM · DASH' : 'WASD MOVE · MOUSE AIM · HOLD TO FIRE · SPACE DASH')
+          : pick(WAVE_FLAVOR);
+        showBanner({
+          kicker: `// ${pinfo.name} // LEVEL ${game.level}`,
+          title: `WAVE ${game.wave} / ${total}`,
+          sub,
+          accent: pinfo.color, duration: 2000,
+        });
+        Sound.play('wave');
+      }
+      return;
+    }
 
     if (game.wave % 5 === 0) {
       const tier = game.wave / 5;
@@ -1333,6 +1612,42 @@
 
   function endWave() {
     game.waveActive = false;
+
+    if (game.mode === 'planet') {
+      const pinfo = planetById(game.planet);
+      const last = game.wave >= game.totalWaves;
+      const bonus = last ? 80 + game.level * 45 + game.planet * 30 : 30 + game.level * 10 + game.planet * 6;
+      awardScore(bonus);
+      const heal = Math.min(10, player.maxHp - player.hp);
+      if (heal > 0.5) {
+        player.hp = Math.min(player.maxHp, player.hp + heal);
+        addFloater(player.x, player.y - 28, `+${Math.round(heal)} HP`, '#7dffb0', 14, { life: 0.85, vy: -52 });
+      }
+      for (const p of game.pickups) if (p.kind === 'xp') p.forced = true;
+      if (last) {
+        const clearBonus = Math.round((70 + game.level * 34) * (1 + (game.planet - 1) * 0.6));
+        awardCredits(clearBonus, player.x, player.y, true);
+        for (const p of game.pickups) if (p.kind === 'xp') p.forced = true;
+        game.levelEnding = 1.15;
+        showBanner({
+          kicker: `// ${pinfo.name} // MISSION COMPLETE`,
+          title: game.level === 5 ? 'PLANET CLEARED' : 'LEVEL CLEAR',
+          sub: `+${clearBonus} CREDIT BONUS`,
+          accent: '#ffd166', variant: 'clear', duration: 1500,
+        });
+      } else {
+        game.intermission = 1.8;
+        showBanner({
+          kicker: `// ${pinfo.name} // LEVEL ${game.level}`,
+          title: `WAVE ${game.wave} / ${game.totalWaves} CLEAR`,
+          sub: 'NEXT WAVE INCOMING',
+          accent: '#8cff6b', variant: 'clear', duration: 1600,
+        });
+      }
+      Sound.play('waveClear');
+      return;
+    }
+
     const diff = DIFFICULTIES[settings.difficulty] || DIFFICULTIES.pilot;
     const bonus = Math.round((40 + game.wave * 25) * diff.scoreMult);
     awardScore(bonus);
@@ -1403,23 +1718,44 @@
     const base = ENEMY_TYPES[type];
     if (!base) return null;
     const boss = !!base.isBoss;
-    const diff = DIFFICULTIES[settings.difficulty] || DIFFICULTIES.pilot;
-    const tier = boss ? Math.max(1, Math.round(Math.max(5, game.wave) / 5)) : 0;
     const wave = Math.max(1, game.wave);
-    const hpMul = boss
-      ? 1 + (tier - 1) * 0.85
-      : 1 + (wave - 1) * 0.16 + Math.pow(wave / 8, 2.1) * 0.2;
-    const dmgMul = Math.min(2.0, 1 + (wave - 1) * 0.028) * diff.enemyDmg;
-    const r = boss ? base.radius * (1 + (tier - 1) * 0.07) : base.radius * (elite ? 1.22 : 1);
-    const maxHp = base.hp * hpMul * (elite ? 2.1 : 1) * diff.enemyHp;
+    let tier;
+    let r;
+    let maxHp;
+    let speedMul;
+    let dmgMul;
+    let xpMul;
+    let scoreMul;
+    if (game.mode === 'planet') {
+      // Planet enemies scale mainly by health, level and planet. Their attack patterns stay the same.
+      tier = boss ? 1 : 0;
+      r = boss ? base.radius * (1 + (game.planet - 1) * 0.045) : base.radius * (elite ? 1.22 : 1);
+      maxHp = base.hp * campaignHpMultiplier(boss) * (elite ? 2.1 : 1);
+      speedMul = boss ? 1 : 1 + Math.min(0.12, (game.level - 1) * 0.015);
+      dmgMul = campaignHitDmgMultiplier();
+      xpMul = 1 + (game.planet - 1) * 0.15 + (game.level - 1) * 0.08;
+      scoreMul = 1 + (game.planet - 1) * 0.5 + (game.level - 1) * 0.15;
+    } else {
+      const diff = DIFFICULTIES[settings.difficulty] || DIFFICULTIES.pilot;
+      tier = boss ? Math.max(1, Math.round(Math.max(5, game.wave) / 5)) : 0;
+      const hpMul = boss
+        ? 1 + (tier - 1) * 0.85
+        : 1 + (wave - 1) * 0.16 + Math.pow(wave / 8, 2.1) * 0.2;
+      dmgMul = Math.min(2.0, 1 + (wave - 1) * 0.028) * diff.enemyDmg;
+      r = boss ? base.radius * (1 + (tier - 1) * 0.07) : base.radius * (elite ? 1.22 : 1);
+      maxHp = base.hp * hpMul * (elite ? 2.1 : 1) * diff.enemyHp;
+      speedMul = diff.enemySpeed * (boss ? 1 + (tier - 1) * 0.06 : 1 + Math.min(0.26, (wave - 1) * 0.012));
+      xpMul = (boss ? 1 + (tier - 1) * 0.5 : 1);
+      scoreMul = (boss ? tier : 1);
+    }
     const attackKinds = base.attackKinds || ['radial', 'fan'];
 
     const e = {
       id: nextEntityId++, type, x, y, r, hp: maxHp, maxHp,
-      speed: base.speed * diff.enemySpeed * (boss ? 1 + (tier - 1) * 0.06 : 1 + Math.min(0.26, (wave - 1) * 0.012)) * (elite ? 0.92 : 1),
+      speed: base.speed * speedMul * (elite ? 0.92 : 1),
       damage: base.damage * dmgMul, bulletDamage: (base.bulletDamage || 0) * dmgMul,
-      xp: base.xp * (elite ? 2.2 : 1) * (boss ? 1 + (tier - 1) * 0.5 : 1),
-      score: base.score * (elite ? 2 : 1) * (boss ? tier : 1),
+      xp: base.xp * (elite ? 2.2 : 1) * xpMul,
+      score: base.score * (elite ? 2 : 1) * scoreMul,
       color: base.color,
       angle: Math.atan2(player.y - y, player.x - x),
       age: 0, spawnAge: 0.4, hitFlash: 0, dead: false,
@@ -1863,11 +2199,16 @@
     if (game.combo > game.maxCombo) game.maxCombo = game.combo;
     const diff = DIFFICULTIES[settings.difficulty] || DIFFICULTIES.pilot;
     const mult = 1 + Math.min(game.combo, 20) * 0.05;
-    const gainedScore = Math.round(e.score * mult * diff.scoreMult * (player.scoreMult || 1));
+    const scoreModeMul = game.mode === 'planet' ? 1 : diff.scoreMult;
+    const gainedScore = Math.round(e.score * mult * scoreModeMul * (player.scoreMult || 1));
     awardScore(gainedScore);
     trackMission('kill', 1);
     trackMission('combo', game.combo, { set: true });
     progressDaily('kill', 1);
+    if (game.mode === 'planet') {
+      campaign.totalKills = (campaign.totalKills || 0) + 1;
+      awardCredits(campaignCreditValue(e), e.x, e.y, !!(e.elite || e.boss || e.type === 'brute'));
+    }
 
     const big = e.r >= 30 || e.boss;
     explodeVisual(e.x, e.y, e.color, e.r, e.boss ? 96 : big ? 28 : 15, e.boss ? 18 : big ? 6.5 : 3.2);
@@ -1967,7 +2308,22 @@
   }
 
   function gameOver() {
-    if (game.state === 'gameover') return;
+    if (game.state === 'gameover' || game.state === 'result') return;
+    if (game.mode === 'ranked') {
+      finishDuel(false, 'ko');
+      return;
+    }
+    if (game.mode === 'planet') {
+      player.dead = true;
+      player.hp = 0;
+      explodeVisual(player.x, player.y, '#3df5ff', 22, 54, 16);
+      addShockwave(player.x, player.y, 340, 0.8, '#3df5ff', 5);
+      addShake(20);
+      game.damageFlash = 0;
+      Sound.play('gameover');
+      finishPlanetLevel(false);
+      return;
+    }
     player.dead = true;
     player.hp = 0;
     explodeVisual(player.x, player.y, '#3df5ff', 22, 54, 16);
@@ -2085,6 +2441,16 @@
         continue;
       }
 
+      if (game.mode === 'ranked' && game.duel) {
+        const ddx = b.x - game.duel.cx;
+        const ddy = b.y - game.duel.cy;
+        if (ddx * ddx + ddy * ddy > (DUEL_RADIUS + 10) * (DUEL_RADIUS + 10)) {
+          b.dead = true;
+          bounceFx(b);
+          continue;
+        }
+      }
+
       const wall = 6;
       let bounced = false;
       if (b.x < wall) {
@@ -2106,6 +2472,22 @@
       const sp = Math.hypot(b.vx, b.vy) || 1;
       const nx = b.vx / sp;
       const ny = b.vy / sp;
+
+      if (game.mode === 'ranked' && game.duel && game.duel.opponent) {
+        const o = game.duel.opponent;
+        if (!o.dead) {
+          const rr = o.radius + b.r;
+          if (segDist2(o.x, o.y, oldX, oldY, b.x, b.y) <= rr * rr) {
+            damageDuelOpponent(b.damage, b.crit, nx, ny);
+            emit(b.x, b.y, b.crit ? 7 : 4, b.crit ? '#ffd166' : '#9bf8ff', {
+              angle: Math.atan2(-ny, -nx), spread: 1.5, speed: [80, 360], life: [0.12, 0.3], size: [1, 2.3], drag: 5, dotChance: 0.15,
+            });
+            b.dead = true;
+          }
+        }
+        continue;
+      }
+
       const len = es.length;
       for (let ei = 0; ei < len; ei++) {
         const e = es[ei];
@@ -2147,6 +2529,14 @@
       if (b.life <= 0 || b.x < 4 || b.x > WORLD.w - 4 || b.y < 4 || b.y > WORLD.h - 4) {
         b.dead = true;
         continue;
+      }
+      if (game.mode === 'ranked' && game.duel) {
+        const ddx = b.x - game.duel.cx;
+        const ddy = b.y - game.duel.cy;
+        if (ddx * ddx + ddy * ddy > (DUEL_RADIUS + 10) * (DUEL_RADIUS + 10)) {
+          b.dead = true;
+          continue;
+        }
       }
       const dx = player.x - b.x;
       const dy = player.y - b.y;
@@ -2315,7 +2705,7 @@
     return best;
   }
 
-  function updatePlayer(dt) {
+  function updatePlayer(dt, noFire = false) {
     const k = input.keys;
     let ix = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) + touch.moveX;
     let iy = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) + touch.moveY;
@@ -2394,6 +2784,36 @@
     player.x = clamp(player.x, pad, WORLD.w - pad);
     player.y = clamp(player.y, pad, WORLD.h - pad);
 
+    if (game.mode === 'ranked' && game.duel) {
+      const dx = player.x - game.duel.cx;
+      const dy = player.y - game.duel.cy;
+      const dist = Math.hypot(dx, dy) || 1;
+      const limit = DUEL_RADIUS - player.radius - 6;
+      if (dist > limit) {
+        player.x = game.duel.cx + (dx / dist) * limit;
+        player.y = game.duel.cy + (dy / dist) * limit;
+        player.vx *= 0.4;
+        player.vy *= 0.4;
+      }
+    }
+
+    // Ranked duels use a built-in aiming computer for both ships. Everything else is manual aim.
+    if (game.mode === 'ranked') {
+      const opp = game.duel && game.duel.opponent;
+      if (opp && !opp.dead && game.duel.intro <= 0 && !player.dead) {
+        const odx = opp.x - player.x;
+        const ody = opp.y - player.y;
+        const od = Math.hypot(odx, ody) || 1;
+        const lead = clamp(od / player.projSpeed, 0, 0.45);
+        const tx = opp.x + (opp.vx || 0) * lead;
+        const ty = opp.y + (opp.vy || 0) * lead;
+        player.angle = Math.atan2(ty - player.y, tx - player.x);
+        if (!noFire && player.fireTimer <= 0) shoot();
+      }
+      return;
+    }
+    if (noFire) return;
+
     // Aim + fire: touch stick > mouse (when present) > auto-aim assist fallback.
     const touchAiming = touch.aiming && Math.hypot(touch.aimX, touch.aimY) > 0.15;
     const nowMs = performance.now();
@@ -2436,6 +2856,435 @@
     if (firing && player.fireTimer <= 0) shoot();
   }
 
+  /* ───────────────────────────── Ranked duel engine ───────────────────────────── */
+
+  function normalizeShipStats(rawShip) {
+    const s = rawShip && typeof rawShip === 'object' ? rawShip : {};
+    const num = (v, fallback, min, max) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? clamp(n, min, max) : fallback;
+    };
+    const frameId = FRAMES[s.frame] ? s.frame : 'vanguard';
+    const base = buildShipSnapshot(frameId, s.upgrades || {});
+    return {
+      frame: frameId,
+      maxHp: Math.round(num(s.maxHp, base.maxHp, 40, 4000)),
+      damage: roundTo(num(s.damage, base.damage, 5, 500), 2),
+      fireRate: roundTo(num(s.fireRate, base.fireRate, 2, 30), 2),
+      projSpeed: num(s.projSpeed, 1150, 600, 2400),
+      speed: num(s.speed, base.speed, 100, 850),
+      dashCd: roundTo(num(s.dashCd, base.dashCd, 0.4, 6), 2),
+      critChance: num(s.critChance, 0.06, 0, 0.6),
+      critMult: num(s.critMult, 2.2, 1, 5),
+      projectiles: 1, pierce: 0, bounce: 0,
+      power: Math.round(num(s.power, base.power, 100, 100000)),
+      upgrades: s.upgrades && typeof s.upgrades === 'object' ? s.upgrades : base.upgrades,
+    };
+  }
+
+  function normalizeOpponent(raw, fallbackRating = 1000) {
+    if (!raw) return null;
+    const ship = normalizeShipStats(raw.ship);
+    const rating = clamp(Math.round(Number(raw.rating) || fallbackRating), 100, 9000);
+    const id = raw.id || null;
+    const isBot = raw.is_bot === true || (typeof id === 'string' && id.indexOf('bot-') === 0);
+    return {
+      id,
+      name: String(raw.pilot_name || raw.name || 'Unknown Pilot').slice(0, 20),
+      rating,
+      power: ship.power,
+      frame: ship.frame,
+      ship,
+      is_bot: isBot,
+    };
+  }
+
+  function localBotOpponent(rating) {
+    const pickBot = BOT_PILOTS
+      .map((bot) => {
+        const ship = buildShipSnapshot(bot.frame, bot.upgrades);
+        return { raw: { id: bot.id, pilot_name: bot.pilot_name, rating: bot.rating, power: ship.power, frame: bot.frame, ship, is_bot: true }, key: Math.abs(bot.rating - rating) + rand(0, 85) };
+      })
+      .sort((a, b) => a.key - b.key)[0];
+    return normalizeOpponent(pickBot.raw, rating);
+  }
+
+  function startRankedDuel(opponentRaw, stake, isOnline) {
+    const opp = normalizeOpponent(opponentRaw, campaign.rating);
+    if (!opp) return false;
+    game = createEmptyGame();
+    game.mode = 'ranked';
+    const myShip = buildShipSnapshot(settings.frame, campaign.upgrades);
+    player = createPlayer();
+    applyShipSnapshot(player, myShip);
+    const cx = WORLD.w / 2;
+    const cy = WORLD.h / 2;
+    const duelHp = myShip.maxHp * 10;
+    player.maxHp = duelHp;
+    player.hp = duelHp;
+    player.x = cx - 150;
+    player.y = cy;
+    player.vx = 0; player.vy = 0; player.angle = 0;
+    player.level = 1; player.xp = 0; player.up = {};
+    player.dashTimer = 0; player.dashTime = 0; player.fireTimer = 0.35; player.invuln = 0;
+    const oppHp = opp.ship.maxHp * 10;
+    const runtimeOpp = {
+      ...opp,
+      x: cx + 150, y: cy, vx: 0, vy: 0, radius: 15, angle: Math.PI,
+      maxHp: oppHp, hp: oppHp,
+      damage: opp.ship.damage, fireRate: opp.ship.fireRate, projSpeed: opp.ship.projSpeed,
+      speed: opp.ship.speed, dashCd: opp.ship.dashCd, critChance: opp.ship.critChance, critMult: opp.ship.critMult,
+      fireTimer: 0.75, dashTimer: 0, dashTime: 0, dashX: 0, dashY: 0,
+      strafeDir: Math.random() < 0.5 ? -1 : 1, strafeTimer: rand(1.0, 2.0), preferred: rand(175, 245),
+      age: 0, hitFlash: 0, dead: false,
+    };
+    game.duel = {
+      cx, cy, intro: 1.5, timeLeft: DUEL_TIME, stake, opponent: runtimeOpp,
+      online: !!isOnline, ended: false, submitted: false, won: null, reason: '',
+    };
+    nextEntityId = 1;
+    mouse.down = false;
+    resetAllSticks();
+    input.keys.clear();
+    hideBanner();
+    ui.bossBar.hidden = true;
+    document.body.classList.remove('boss-active');
+    setBodyMode('ranked');
+    setState('playing');
+    showScreen(null);
+    focusGameInput();
+    showBanner({
+      kicker: `// RANKED DUEL // STAKE ${stake}`,
+      title: opp.name.toUpperCase(),
+      sub: `RATING ${opp.rating} · POWER ${opp.power} · ${opp.is_bot ? 'AI PILOT' : 'SAVED SHIP'}`,
+      accent: '#ff4d6d', variant: 'danger', duration: 1500,
+    });
+    Sound.play('boss');
+    lastFrame = performance.now();
+    return true;
+  }
+
+  function damageDuelOpponent(amount, crit, nx, ny) {
+    const d = game.duel;
+    if (!d || d.ended) return;
+    const o = d.opponent;
+    if (!o || o.dead) return;
+    o.hp -= amount;
+    o.hitFlash = 0.08;
+    const dmg = Math.max(1, Math.round(amount));
+    if (settings.damageNumbers) {
+      addFloater(o.x + rand(-10, 10), o.y - 26, crit ? `${dmg}!` : String(dmg), crit ? '#ffd166' : '#ffe8ec', crit ? 17 : 12, { life: crit ? 0.7 : 0.5, vy: crit ? -62 : -46 });
+    }
+    if (crit) Sound.play('crit'); else Sound.play('hit');
+    if (o.hp <= 0) {
+      o.hp = 0;
+      finishDuel(true, 'ko');
+    }
+  }
+
+  function duelOpponentShoot(o) {
+    const dx = player.x - o.x;
+    const dy = player.y - o.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const lead = clamp(dist / o.projSpeed, 0, 0.45);
+    const aimX = player.x + (player.vx || 0) * lead;
+    const aimY = player.y + (player.vy || 0) * lead;
+    if (Math.abs(aimX - o.x) + Math.abs(aimY - o.y) > 1) o.angle = Math.atan2(aimY - o.y, aimX - o.x);
+    const a = o.angle + rand(-0.035, 0.035);
+    const crit = Math.random() < o.critChance;
+    const sp = o.projSpeed * rand(0.97, 1.03);
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    game.enemyBullets.push({
+      x: o.x + c * (o.radius + 8), y: o.y + s * (o.radius + 8),
+      vx: c * sp, vy: s * sp, r: 4.4,
+      damage: o.damage * (crit ? o.critMult : 1), color: crit ? '#ffd166' : '#ff758f', life: 2.1, dead: false,
+    });
+    emit(o.x + c * 22, o.y + s * 22, 3, '#ffb3c1', { angle: a, spread: 0.5, speed: [120, 360], life: [0.08, 0.18], size: [1, 2.1], drag: 6, dotChance: 0.2 });
+    Sound.play('enemyShoot');
+  }
+
+  function updateDuelOpponent(o, dt) {
+    const d = game.duel;
+    if (!o || o.dead || !d) return;
+    o.age += dt;
+    const prevX = o.x;
+    const prevY = o.y;
+    if (o.hitFlash > 0) o.hitFlash = Math.max(0, o.hitFlash - dt);
+    if (o.dashTimer > 0) o.dashTimer = Math.max(0, o.dashTimer - dt);
+    const dx = player.x - o.x;
+    const dy = player.y - o.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const nx = dx / dist;
+    const ny = dy / dist;
+    o.angle = Math.atan2(dy, dx);
+
+    o.strafeTimer -= dt;
+    if (o.strafeTimer <= 0) {
+      o.strafeTimer = rand(1.1, 2.3);
+      if (Math.random() < 0.38) o.strafeDir *= -1;
+      o.preferred = rand(165, 245);
+    }
+    let mx = -ny * o.strafeDir * 0.8;
+    let my = nx * o.strafeDir * 0.8;
+    if (dist > o.preferred + 30) { mx += nx * 0.85; my += ny * 0.85; }
+    else if (dist < o.preferred - 30) { mx -= nx * 0.8; my -= ny * 0.8; }
+    const cdx = o.x - d.cx;
+    const cdy = o.y - d.cy;
+    const cd = Math.hypot(cdx, cdy) || 1;
+    if (cd > DUEL_RADIUS - 95) { mx -= (cdx / cd) * 0.9; my -= (cdy / cd) * 0.9; }
+    const ml = Math.hypot(mx, my) || 1;
+    mx /= ml; my /= ml;
+
+    if (o.dashTime > 0) {
+      o.dashTime -= dt;
+      o.x += o.dashX * 760 * dt;
+      o.y += o.dashY * 760 * dt;
+      if (Math.random() < dt * 45) {
+        addParticle({ x: o.x, y: o.y, vx: rand(-40, 40), vy: rand(-40, 40), life: 0.25, maxLife: 0.25, size: rand(1, 2.3), color: '#ff8fa6', drag: 4, dot: Math.random() < 0.25 });
+      }
+    } else {
+      let danger = false;
+      for (const b of game.bullets) {
+        if (b.dead) continue;
+        const rx = o.x - b.x;
+        const ry = o.y - b.y;
+        if (rx * rx + ry * ry < 100 * 100 && rx * b.vx + ry * b.vy > 0) { danger = true; break; }
+      }
+      if (o.dashTimer <= 0 && danger && Math.random() < dt * 2.2) {
+        const sign = Math.random() < 0.5 ? -1 : 1;
+        o.dashX = -ny * sign;
+        o.dashY = nx * sign;
+        o.dashTime = 0.14;
+        o.dashTimer = o.dashCd * 1.35;
+        addShockwave(o.x, o.y, 30, 0.22, '#ff6b84', 2);
+        emit(o.x, o.y, 7, '#ff6b84', { speed: [60, 240], life: [0.15, 0.3], size: [1, 2], drag: 4 });
+      } else {
+        o.x += mx * o.speed * dt;
+        o.y += my * o.speed * dt;
+      }
+    }
+
+    const ndx = o.x - d.cx;
+    const ndy = o.y - d.cy;
+    const nd = Math.hypot(ndx, ndy) || 1;
+    const lim = DUEL_RADIUS - 24;
+    if (nd > lim) {
+      o.x = d.cx + (ndx / nd) * lim;
+      o.y = d.cy + (ndy / nd) * lim;
+      o.strafeDir *= -1;
+    }
+    o.vx = (o.x - prevX) / Math.max(0.001, dt);
+    o.vy = (o.y - prevY) / Math.max(0.001, dt);
+
+    o.fireTimer -= dt;
+    if (o.fireTimer <= 0) {
+      duelOpponentShoot(o);
+      o.fireTimer = 1 / Math.max(1, o.fireRate * 0.8);
+    }
+  }
+
+  function updateDuelCamera(dt) {
+    const d = game.duel;
+    if (!d) return;
+    const tx = clampCamX(d.cx - viewW() / 2);
+    const ty = clampCamY(d.cy - viewH() / 2);
+    const k = 1 - Math.exp(-7 * dt);
+    camera.x += (tx - camera.x) * k;
+    camera.y += (ty - camera.y) * k;
+  }
+
+  function updateDuel(dt) {
+    const d = game.duel;
+    if (!d || d.ended) return;
+    const o = d.opponent;
+    game.elapsed += dt;
+    game.shake = Math.max(0, game.shake - (16 + game.shake * 4.5) * dt);
+    game.damageFlash = Math.max(0, game.damageFlash - dt * 2.8);
+    game.healFlash = Math.max(0, game.healFlash - dt * 2.2);
+    game.crosshairPulse = Math.max(0, game.crosshairPulse - dt * 5.5);
+
+    if (d.intro > 0) {
+      d.intro -= dt;
+      player.angle = Math.atan2(o.y - player.y, o.x - player.x);
+      o.angle = Math.atan2(player.y - o.y, player.x - o.x);
+      if (d.intro <= 0) {
+        addFloater(d.cx, d.cy - 58, 'FIGHT', '#ffd166', 24, { life: 0.8, vy: -22 });
+        Sound.play('wave');
+      }
+      updateEffects(dt);
+      updateDuelCamera(dt);
+      return;
+    }
+
+    d.timeLeft -= dt;
+    updatePlayer(dt);
+    if (d.ended) return;
+    updateDuelOpponent(o, dt);
+    if (d.ended) return;
+    updateBullets(dt);
+    if (d.ended) return;
+    updateEnemyBullets(dt);
+    if (d.ended || game.state !== 'playing') return;
+    updateEffects(dt);
+    game.bullets = game.bullets.filter((b) => !b.dead);
+    game.enemyBullets = game.enemyBullets.filter((b) => !b.dead);
+    game.particles = game.particles.filter((p) => p.life > 0);
+    game.shockwaves = game.shockwaves.filter((s) => s.life > 0);
+    game.floaters = game.floaters.filter((f) => f.life > 0);
+    game.ghosts = game.ghosts.filter((g) => g.life > 0);
+    updateDuelCamera(dt);
+
+    if (d.timeLeft <= 0) {
+      const pRatio = player.hp / player.maxHp;
+      const oRatio = o.hp / o.maxHp;
+      finishDuel(pRatio > oRatio, 'time');
+    }
+  }
+
+  function eloDelta(myRating, oppRating, won) {
+    const expected = 1 / (1 + Math.pow(10, (oppRating - myRating) / 400));
+    let d = Math.round(24 * ((won ? 1 : 0) - expected));
+    if (won && d < 1) d = 1;
+    if (!won && d > -1) d = -1;
+    return d;
+  }
+
+  function finishDuel(won, reason = 'ko') {
+    const d = game.duel;
+    if (!d || d.ended) return;
+    d.ended = true;
+    d.won = !!won;
+    d.reason = reason;
+    mouse.down = false;
+    resetAllSticks();
+    input.keys.clear();
+    const o = d.opponent;
+    if (won) {
+      o.dead = true;
+      explodeVisual(o.x, o.y, '#ff6b84', 22, 54, 14);
+      addShockwave(o.x, o.y, 280, 0.62, '#ffd166', 4);
+      Sound.play('bossDie');
+    } else if (!player.dead) {
+      player.dead = true;
+      player.hp = 0;
+      explodeVisual(player.x, player.y, '#3df5ff', 22, 54, 16);
+      addShockwave(player.x, player.y, 320, 0.8, '#3df5ff', 5);
+      Sound.play('gameover');
+    }
+    setState('result');
+    showScreen('result');
+    renderDuelPending(won);
+    submitDuelResult(won, reason);
+  }
+
+  function renderDuelPending(won) {
+    const d = game.duel;
+    if (!d) return;
+    renderResultScreen({
+      kicker: won ? '// RANKED DUEL // VICTORY' : '// RANKED DUEL // DEFEAT',
+      title: won ? 'VICTORY' : 'DEFEAT',
+      sub: `VS ${d.opponent.name.toUpperCase()}`,
+      accent: won ? '#ffd166' : '#ff4d6d',
+      win: won,
+      stats: [],
+      note: 'Syncing duel result with the arena...',
+      actions: [],
+    });
+  }
+
+  function renderDuelResult() {
+    const d = game.duel;
+    if (!d || !d.result) return;
+    const r = d.result;
+    const won = r.won;
+    const ratingDelta = r.deltaMe;
+    const notes = [];
+    if (r.errorNote) notes.push(r.errorNote);
+    else if (r.appliedLocal && r.signedIn) notes.push('Arena was unreachable. This result was saved on this device only.');
+    else if (r.appliedLocal) notes.push('Guest duel saved on this device. Create an account to join the online leaderboard.');
+    else notes.push('Result saved to your account and the online leaderboard.');
+    if (d.reason === 'time') notes.push('Time ran out. The pilot with more integrity took the win.');
+    renderResultScreen({
+      kicker: won ? '// RANKED DUEL // VICTORY' : '// RANKED DUEL // DEFEAT',
+      title: won ? 'VICTORY' : 'DEFEAT',
+      sub: `VS ${d.opponent.name.toUpperCase()} · ${r.stake} CREDIT STAKE`,
+      accent: won ? '#ffd166' : '#ff4d6d',
+      win: won,
+      stats: [
+        { label: 'CREDITS', value: `${r.deltaCredits >= 0 ? '+' : ''}${r.deltaCredits}`, tone: r.deltaCredits >= 0 ? 'good' : 'bad' },
+        { label: 'BANK', value: formatScore(r.credits) },
+        { label: 'RATING', value: `${r.rating} (${ratingDelta >= 0 ? '+' : ''}${ratingDelta})`, tone: ratingDelta >= 0 ? 'good' : 'bad' },
+        { label: 'OPPONENT', value: `${r.opponentRating} (${r.deltaOpp >= 0 ? '+' : ''}${r.deltaOpp})` },
+        { label: 'RECORD', value: `${r.wins}W · ${r.losses}L` },
+      ],
+      note: notes.join(' '),
+      actions: [
+        { label: 'DUEL AGAIN', primary: true, action: 'duel-again' },
+        { label: 'RANKED LOBBY', action: 'open-ranked' },
+        { label: 'MAIN MENU', action: 'menu' },
+      ],
+    });
+  }
+
+  async function submitDuelResult(won, reason) {
+    const d = game.duel;
+    if (!d || d.submitted) return;
+    d.submitted = true;
+    const o = d.opponent;
+    const stake = d.stake;
+    const signedIn = !!(online.user && window.NeonOnline);
+    const cloudMatch = !!(signedIn && d.online);
+    let server = null;
+    let synced = false;
+    let errorNote = '';
+    if (cloudMatch) {
+      try {
+        server = await window.NeonOnline.finishDuel(o.id, stake, won);
+        synced = !!server;
+      } catch (err) {
+        errorNote = err && err.message ? err.message : 'Could not sync the duel result.';
+      }
+    }
+    let result;
+    if (server) {
+      campaign.credits = Math.max(0, Number(server.credits) || 0);
+      campaign.rating = clamp(Number(server.rating) || campaign.rating, 100, 9000);
+      campaign.wins = Number(server.wins) || 0;
+      campaign.losses = Number(server.losses) || 0;
+      saveCampaignLocal();
+      result = {
+        won, stake, deltaCredits: Number(server.delta_credits) || 0, credits: campaign.credits,
+        deltaMe: Number(server.delta_rating) || 0, rating: campaign.rating,
+        opponentRating: Number(server.opponent_rating) || o.rating, deltaOpp: Number(server.opponent_delta) || 0,
+        wins: campaign.wins, losses: campaign.losses, appliedLocal: false, signedIn, synced: true, errorNote: '',
+      };
+    } else if (cloudMatch) {
+      result = {
+        won, stake, deltaCredits: 0, credits: campaign.credits, deltaMe: 0, rating: campaign.rating,
+        opponentRating: o.rating, deltaOpp: 0, wins: campaign.wins, losses: campaign.losses,
+        appliedLocal: false, signedIn, synced: false, errorNote: errorNote || 'Could not sync the duel result.',
+      };
+    } else {
+      const deltaMe = eloDelta(campaign.rating, o.rating, won);
+      const deltaOpp = -deltaMe;
+      const deltaCredits = won ? stake : -stake;
+      campaign.credits = Math.max(0, campaign.credits + deltaCredits);
+      campaign.rating = Math.max(100, campaign.rating + deltaMe);
+      if (won) campaign.wins += 1; else campaign.losses += 1;
+      saveCampaignLocal();
+      result = {
+        won, stake, deltaCredits, credits: campaign.credits, deltaMe, rating: campaign.rating,
+        opponentRating: Math.max(100, o.rating + deltaOpp), deltaOpp,
+        wins: campaign.wins, losses: campaign.losses, appliedLocal: true, signedIn, synced: false, errorNote: '',
+      };
+    }
+    d.result = { ...result, won, reason };
+    refreshAccountUi();
+    renderMenuMeta();
+    renderDuelResult();
+  }
+
   /* ───────────────────────────── Effect updates ───────────────────────────── */
 
   function updateEffects(dt) {
@@ -2461,6 +3310,25 @@
 
   function updateGame(dt) {
     if (game.state !== 'playing') return;
+
+    if (game.mode === 'ranked') {
+      updateDuel(dt);
+      return;
+    }
+
+    if (game.mode === 'planet' && game.levelEnding > 0) {
+      game.levelEnding -= dt;
+      game.shake = Math.max(0, game.shake - (16 + game.shake * 4.5) * dt);
+      game.crosshairPulse = Math.max(0, game.crosshairPulse - dt * 5.5);
+      updatePlayer(dt, true);
+      updateEffects(dt);
+      const ct = cameraTargetFor(player);
+      const ck = 1 - Math.exp(-6.8 * dt);
+      camera.x += (ct.x - camera.x) * ck;
+      camera.y += (ct.y - camera.y) * ck;
+      if (game.levelEnding <= 0) finishPlanetLevel(true);
+      return;
+    }
 
     if (game.hitstop > 0) {
       game.hitstop -= dt;
@@ -3462,6 +4330,156 @@
     }
   }
 
+  function drawDuelArena(t) {
+    const d = game.duel;
+    if (!d) return;
+    const R = DUEL_RADIUS;
+    ctx.save();
+    ctx.translate(d.cx, d.cy);
+    const g = ctx.createRadialGradient(0, 0, 30, 0, 0, R);
+    g.addColorStop(0, 'rgba(22,44,90,.3)');
+    g.addColorStop(0.65, 'rgba(10,20,46,.26)');
+    g.addColorStop(1, 'rgba(4,8,18,.04)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, R, 0, TAU);
+    ctx.fill();
+
+    ctx.save();
+    ctx.rotate(t * 0.1);
+    ctx.strokeStyle = 'rgba(110,160,255,.16)';
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * TAU) / 8;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 74, Math.sin(a) * 74);
+      ctx.lineTo(Math.cos(a) * (R - 34), Math.sin(a) * (R - 34));
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(110,160,255,.12)';
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.62, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = 'rgba(61,245,255,.16)';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(0, 0, R, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([20, 12]);
+    ctx.lineDashOffset = -t * 26;
+    ctx.strokeStyle = 'rgba(255,77,109,.56)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, R - 5, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+  }
+
+  function drawDuelOpponent(t) {
+    const d = game.duel;
+    const o = d && d.opponent;
+    if (!o || o.dead) return;
+    const dashGlow = o.dashTime > 0 ? 1 : 0;
+    ctx.save();
+    ctx.translate(o.x, o.y);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    drawGlow(0, 0, 76 + dashGlow * 30, '#ff6b84', 0.28 + dashGlow * 0.25);
+    ctx.restore();
+
+    ctx.rotate(o.angle);
+    const pulse = 1 + Math.sin(t * 12) * 0.03 + (o.hitFlash > 0 ? 0.05 : 0);
+    ctx.scale(pulse, pulse);
+
+    // engine flame
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const flick = 0.7 + Math.sin(t * 34 + 1.4) * 0.2 + Math.min(1, o.speed / 340) * 0.18;
+    const fl = 15 * flick + dashGlow * 20;
+    const fg = ctx.createLinearGradient(-11, 0, -11 - fl, 0);
+    fg.addColorStop(0, 'rgba(255,214,222,.95)');
+    fg.addColorStop(0.45, 'rgba(255,107,132,.7)');
+    fg.addColorStop(1, 'rgba(255,77,109,0)');
+    ctx.fillStyle = fg;
+    ctx.beginPath();
+    ctx.moveTo(-11, -5.5);
+    ctx.lineTo(-11 - fl, 0);
+    ctx.lineTo(-11, 5.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // hull
+    ctx.beginPath();
+    ctx.moveTo(23, 0);
+    ctx.lineTo(3, -9);
+    ctx.lineTo(-11, -15);
+    ctx.lineTo(-7, -4.5);
+    ctx.lineTo(-11, 0);
+    ctx.lineTo(-7, 4.5);
+    ctx.lineTo(-11, 15);
+    ctx.lineTo(3, 9);
+    ctx.closePath();
+    const hull = ctx.createLinearGradient(-12, -14, 22, 10);
+    hull.addColorStop(0, '#3a0d1a');
+    hull.addColorStop(0.55, '#6a1b32');
+    hull.addColorStop(1, '#220a16');
+    ctx.fillStyle = o.hitFlash > 0 ? '#fff2f4' : hull;
+    ctx.fill();
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = '#ff9db1';
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,209,102,.95)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-3, -10); ctx.lineTo(5, -7.5);
+    ctx.moveTo(-3, 10); ctx.lineTo(5, 7.5);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(20, 0); ctx.lineTo(2, 0);
+    ctx.strokeStyle = 'rgba(255,225,232,.8)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(5.5, 0, 3.4, 0, TAU);
+    ctx.fillStyle = '#ffe3e8';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(5.5, 0, 1.6, 0, TAU);
+    ctx.fillStyle = '#ff4d6d';
+    ctx.fill();
+    if (o.hitFlash > 0) {
+      ctx.strokeStyle = 'rgba(255,255,255,.7)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 27, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // pilot name above the rival ship
+    ctx.save();
+    ctx.translate(o.x, o.y - 34);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 9px "JetBrains Mono", "Cascadia Mono", Consolas, monospace';
+    const label = o.name.toUpperCase();
+    const w = ctx.measureText(label).width + 14;
+    ctx.fillStyle = 'rgba(20,6,12,.68)';
+    ctx.fillRect(-w / 2, -8, w, 15);
+    ctx.fillStyle = '#ffd7de';
+    ctx.fillText(label, 0, 0);
+    ctx.restore();
+  }
+
   function drawEnemies(t) {
     for (let i = 0; i < game.enemies.length; i++) {
       const e = game.enemies[i];
@@ -3648,6 +4666,16 @@
     drawDust(t);
     if (game.state === 'menu') {
       drawMenuAmbient(t);
+    } else if (game.mode === 'ranked') {
+      drawDuelArena(t);
+      drawShockwaves();
+      drawGhosts();
+      drawDuelOpponent(t);
+      drawPlayer(t);
+      drawBullets();
+      drawEnemyBullets();
+      drawParticles();
+      drawFloaters();
     } else {
       drawPickups(t);
       drawSpawnMarkers(t);
@@ -3664,7 +4692,7 @@
 
     drawScreenFx(t);
     const mouseVisible = mouse.down || (mouse.recentAt > 0 && performance.now() - mouse.recentAt < 2200);
-    if (game.state === 'playing' && mouse.inside && !mouse.overUI && (inputMode !== 'touch' || mouseVisible)) drawCrosshair(t);
+    if (game.state === 'playing' && game.mode !== 'ranked' && mouse.inside && !mouse.overUI && (inputMode !== 'touch' || mouseVisible)) drawCrosshair(t);
   }
 
   /* ───────────────────────────── HUD sync ───────────────────────────── */
@@ -3703,12 +4731,26 @@
     txt(ui.hudLevel, 'level', 'LV ' + pad(player.level), force);
     txt(ui.hudXp, 'xp', `${Math.floor(player.xp)} / ${need} XP`, force);
 
-    txt(ui.hudWave, 'wave', pad(Math.max(1, game.wave)), force);
-    let remText;
-    if (game.waveActive) remText = `HOSTILES ${enemiesRemaining()}`;
-    else if (game.wave === 0) remText = 'STANDBY';
-    else remText = `NEXT WAVE ${Math.max(0, game.intermission).toFixed(1)}s`;
-    txt(ui.hudRemaining, 'rem', remText, force);
+    if (game.mode === 'ranked' && game.duel) {
+      const d = game.duel;
+      txt(ui.hudWave, 'wave', formatTime(Math.max(0, Math.ceil(d.timeLeft))), force);
+      txt(ui.hudRemaining, 'rem', d.intro > 0 ? 'READY' : 'AUTO-AIM ON', force);
+    } else if (game.mode === 'planet') {
+      txt(ui.hudWave, 'wave', `${pad(Math.max(1, game.wave))}/${Math.max(1, game.totalWaves)}`, force);
+      let remText;
+      if (game.levelEnding > 0) remText = 'LEVEL CLEAR';
+      else if (game.waveActive) remText = `HOSTILES ${enemiesRemaining()}`;
+      else if (game.wave === 0) remText = 'STANDBY';
+      else remText = `NEXT WAVE ${Math.max(0, game.intermission).toFixed(1)}s`;
+      txt(ui.hudRemaining, 'rem', remText, force);
+    } else {
+      txt(ui.hudWave, 'wave', pad(Math.max(1, game.wave)), force);
+      let remText;
+      if (game.waveActive) remText = `HOSTILES ${enemiesRemaining()}`;
+      else if (game.wave === 0) remText = 'STANDBY';
+      else remText = `NEXT WAVE ${Math.max(0, game.intermission).toFixed(1)}s`;
+      txt(ui.hudRemaining, 'rem', remText, force);
+    }
 
     txt(ui.hudScore, 'score', padScore(game.score), force);
     txt(ui.hudTime, 'time', formatTime(game.elapsed), force);
@@ -3744,19 +4786,53 @@
     if (buffOn) txt(ui.buffTimer, 'buffTimer', player.overdrive.toFixed(1) + 's', force);
 
     const boss = game.boss;
-    const bossOn = !!(boss && !boss.dead && (game.state === 'playing' || game.state === 'paused' || game.state === 'levelup'));
-    if (force || hudCache.bossOn !== bossOn) {
+    const duel = game.mode === 'ranked' ? game.duel : null;
+    let bossOn;
+    if (duel) {
+      bossOn = !!(duel.opponent && !duel.opponent.dead && duel.intro <= 0 && (game.state === 'playing' || game.state === 'paused'));
+    } else {
+      bossOn = !!(boss && !boss.dead && (game.state === 'playing' || game.state === 'paused' || game.state === 'levelup'));
+    }
+    if (force || hudCache.bossOn !== bossOn || hudCache.bossMode !== game.mode) {
       hudCache.bossOn = bossOn;
+      hudCache.bossMode = game.mode;
       ui.bossBar.hidden = !bossOn;
       document.body.classList.toggle('boss-active', bossOn);
     }
-    if (bossOn) {
+    if (bossOn && duel) {
+      const o = duel.opponent;
+      const br = clamp(o.hp / o.maxHp, 0, 1);
+      transform(ui.bossFill, 'bossFill', `scaleX(${br.toFixed(3)})`, force);
+      txt(ui.bossName, 'bossName', o.name.toUpperCase(), force);
+      txt(ui.bossTier, 'bossTier', `// RANKED // ${duel.stake} CR`, force);
+      txt(ui.bossPhase, 'bossPhase', `${Math.ceil(o.hp)} / ${Math.round(o.maxHp)} HP`, force);
+    } else if (bossOn) {
       const br = clamp(boss.hp / boss.maxHp, 0, 1);
       transform(ui.bossFill, 'bossFill', `scaleX(${br.toFixed(3)})`, force);
       txt(ui.bossName, 'bossName', boss.bossName || 'GIANT BOSS', force);
       const tierTitle = (boss.bossTitle || 'THREAT OMEGA').replace(/\s+(OVERSEER|COLOSSUS|HIVE QUEEN|QUEEN)$/, '');
       txt(ui.bossTier, 'bossTier', `// ${tierTitle} // TIER ${roman(boss.tier || 1)}`, force);
       txt(ui.bossPhase, 'bossPhase', boss.enraged ? 'ENRAGED' : `PHASE ${['I', 'II', 'III'][boss.phase - 1] || 'I'}`, force);
+    }
+
+    if (ui.campaignPanel && game.mode === 'planet') {
+      const pinfo = planetById(game.planet);
+      const total = Math.max(1, game.totalWaves);
+      const rem = enemiesRemaining();
+      const waveFraction = game.waveActive ? clamp(1 - rem / Math.max(1, game.waveTotalSpawns || 1), 0, 1) : (game.wave >= total ? 1 : 0);
+      const pct = clamp(((Math.max(0, game.wave - 1) + waveFraction) / total) * 100, 0, 100);
+      txt(ui.campaignPanelPlanet, 'cpPlanet', pinfo.name, force);
+      txt(ui.campaignPanelLevel, 'cpLevel', `LEVEL ${game.level}`, force);
+      txt(ui.campaignPanelWave, 'cpWave', `${Math.max(1, game.wave)} / ${total}`, force);
+      txt(ui.campaignPanelEarned, 'cpEarned', `+${formatScore(game.creditsEarned || 0)}`, force);
+      txt(ui.campaignPanelBank, 'cpBank', formatScore(campaign.credits), force);
+      const pctKey = Math.round(pct);
+      if (force || hudCache.cpFillPct !== pctKey || hudCache.cpFillColor !== pinfo.color) {
+        hudCache.cpFillPct = pctKey;
+        hudCache.cpFillColor = pinfo.color;
+        ui.campaignPanelFill.style.width = pct.toFixed(0) + '%';
+        ui.campaignPanelFill.style.background = pinfo.color;
+      }
     }
 
     syncMissionHud();
@@ -3803,28 +4879,58 @@
     }, duration + 80);
   }
 
-  function newRun() {
+  function setBodyMode(mode) {
+    document.body.classList.remove('mode-planet', 'mode-ranked', 'mode-endless');
+    if (mode === 'planet' || mode === 'ranked' || mode === 'endless') {
+      document.body.dataset.mode = mode;
+      document.body.classList.add('mode-' + mode);
+    } else {
+      delete document.body.dataset.mode;
+    }
+    if (ui.controlsHint) ui.controlsHint.innerHTML = mode === 'ranked' ? RANKED_HUD_HINT : DEFAULT_HUD_HINT;
+  }
+
+  function refreshDailyIfNeeded() {
+    if (daily.date !== todayKey()) {
+      daily = loadDailyProgress();
+      renderDailyUI();
+    }
+  }
+
+  function newRun(mode = 'endless', opts = {}) {
     game = createEmptyGame();
+    game.mode = mode === 'planet' || mode === 'ranked' ? mode : 'endless';
+    if (game.mode === 'planet') {
+      game.planet = clamp(Number(opts.planet) || 1, 1, PLANETS.length);
+      game.level = clamp(Number(opts.level) || 1, 1, 5);
+      game.totalWaves = planetWaveCount(game.level);
+    }
     player = createPlayer();
-    applyFrameToPlayer(player);
+    if (game.mode === 'planet') {
+      applyShipSnapshot(player, buildShipSnapshot(settings.frame, campaign.upgrades));
+    } else {
+      applyFrameToPlayer(player);
+    }
     nextEntityId = 1;
     mouse.down = false;
     hideBanner();
     ui.bossBar.hidden = true;
     document.body.classList.remove('boss-active');
     resetAllSticks();
-    initMissions();
+    if (game.mode === 'endless') initMissions();
+    else { game.missions = []; missionRefs = []; }
     resetCamera();
     syncHud(true);
   }
 
-  function startGame() {
+  function startEndless() {
     Sound.init();
     Sound.resume();
     const ae = document.activeElement;
     if (ae && ae.blur) ae.blur();
-    if (daily.date !== todayKey()) { daily = loadDailyProgress(); renderDailyUI(); }
-    newRun();
+    refreshDailyIfNeeded();
+    newRun('endless');
+    setBodyMode('endless');
     setState('playing');
     showScreen(null);
     mouse.overUI = false;
@@ -3837,8 +4943,147 @@
     lastFrame = performance.now();
   }
 
+  function startGame() {
+    startEndless();
+  }
+
+  function startPlanetLevel(planet, level) {
+    const p = clamp(Math.round(Number(planet) || 1), 1, PLANETS.length);
+    const lv = clamp(Math.round(Number(level) || 1), 1, 5);
+    if (p > campaign.planet) return false;
+    const cleared = campaign.progress[p] || 0;
+    if (lv > Math.min(5, cleared + 1)) return false;
+    Sound.init();
+    Sound.resume();
+    const ae = document.activeElement;
+    if (ae && ae.blur) ae.blur();
+    refreshDailyIfNeeded();
+    newRun('planet', { planet: p, level: lv });
+    setBodyMode('planet');
+    setState('playing');
+    showScreen(null);
+    mouse.overUI = false;
+    mouse.inside = true;
+    input.keys.clear();
+    resetAllSticks();
+    Sound.play('start');
+    beginWave();
+    focusGameInput();
+    lastFrame = performance.now();
+    return true;
+  }
+
+  function renderPlanetResult(data) {
+    const pinfo = planetById(data.planet);
+    const nextTxt = data.nextLevel ? `${planetById(data.nextLevel.planet).name} LEVEL ${data.nextLevel.level}` : '';
+    let note = '';
+    if (data.win) {
+      if (data.allCleared) note = 'All five planets are cleared. The grid belongs to you. Keep farming credits or climb the Ranked board.';
+      else if (data.unlockedPlanet) note = `New planet unlocked: ${data.unlockedPlanet.name}. Stock up in the Ship Bay before you drop in.`;
+      else note = 'Next level unlocked. If a level feels too hard, replay earlier levels for credits and upgrade your ship.';
+      note += ' Enemy health rises with your ship upgrades, so each upgrade still matters.';
+    } else {
+      note = 'Credits you picked up are kept. Spend them in the Ship Bay, then try the level again.';
+    }
+    const actions = [];
+    if (data.win && data.nextLevel) {
+      actions.push({ label: data.nextLevel.level === 1 ? 'NEXT PLANET' : 'NEXT LEVEL', primary: true, action: 'planet-next' });
+    } else if (data.win) {
+      actions.push({ label: 'PLANET MAP', primary: true, action: 'open-planets' });
+    } else {
+      actions.push({ label: 'RETRY LEVEL', primary: true, action: 'planet-retry' });
+    }
+    actions.push({ label: 'SHIP BAY', action: 'open-planets' });
+    actions.push({ label: 'MAIN MENU', action: 'menu' });
+    renderResultScreen({
+      kicker: data.win ? (data.level === 5 ? '// PLANET CONQUERED' : '// LEVEL COMPLETE') : '// PILOT DOWN',
+      title: data.win ? (data.level === 5 ? 'PLANET CLEARED' : 'LEVEL CLEAR') : 'RUN LOST',
+      sub: `${pinfo.name} · LEVEL ${data.level}`,
+      accent: data.win ? pinfo.glow : '#ff4d6d',
+      win: !!data.win,
+      stats: [
+        { label: 'CREDITS EARNED', value: `+${data.earned}`, tone: 'good' },
+        { label: 'BANK', value: formatScore(campaign.credits) },
+        { label: 'SHIP POWER', value: String(shipPower()) },
+        { label: 'SCORE', value: formatScore(data.score) },
+        { label: 'KILLS', value: String(data.kills) },
+      ],
+      note,
+      actions,
+    });
+  }
+
+  function finishPlanetLevel(win) {
+    if (!game || game.mode !== 'planet') return;
+    if (game.state === 'result') return;
+    const planet = game.planet;
+    const level = game.level;
+    const prevProgress = campaign.progress[planet] || 0;
+    let unlockedPlanet = null;
+    let nextLevel = null;
+    let allCleared = false;
+    const earned = game.creditsEarned || 0;
+    if (win) {
+      if (level > prevProgress) campaign.progress[planet] = level;
+      if (level === 5) {
+        if (planet < PLANETS.length && campaign.planet <= planet) {
+          campaign.planet = planet + 1;
+          unlockedPlanet = planetById(planet + 1);
+        } else if (planet === PLANETS.length) {
+          allCleared = true;
+        }
+      }
+      saveCampaignLocal();
+      queueCloudSync(true);
+    } else {
+      saveCampaignLocal();
+      queueCloudSync(false);
+    }
+    const clearedNow = campaign.progress[planet] || 0;
+    if (level < 5 && clearedNow >= level) nextLevel = { planet, level: level + 1 };
+    if (level === 5 && unlockedPlanet) nextLevel = { planet: unlockedPlanet.id, level: 1 };
+    mouse.down = false;
+    resetAllSticks();
+    input.keys.clear();
+    setState('result');
+    showScreen('result');
+    Sound.play(win ? 'levelup' : 'gameover');
+    lastResult = { type: 'planet', planet, level, win: !!win, nextLevel, unlockedPlanet, allCleared };
+    renderPlanetResult({ planet, level, win: !!win, earned, score: game.score, kills: game.kills, nextLevel, unlockedPlanet, allCleared });
+    refreshAccountUi();
+  }
+
+  function pauseRow(color, title, value, desc, pct) {
+    return `<div class="pause-contract" style="--m-color:${color}">` +
+      `<div class="pause-contract-top"><strong>${title}</strong><span>${value}</span></div>` +
+      `<p>${desc}</p>` + (pct === null ? '' : `<i><b style="width:${clamp(pct, 0, 100).toFixed(0)}%"></b></i>`) + `</div>`;
+  }
+
   function renderPauseContracts() {
     if (!ui.pauseContractsList) return;
+    if (game.mode === 'planet') {
+      const pinfo = planetById(game.planet);
+      const wavePct = ((Math.max(0, game.wave - 1) / Math.max(1, game.totalWaves)) * 100);
+      ui.pauseInfoTitle.textContent = 'PLANET MISSION';
+      ui.pauseContractsCount.textContent = `LEVEL ${game.level}`;
+      ui.pauseContractsList.innerHTML =
+        pauseRow(pinfo.color, pinfo.name, `WAVE ${game.wave} / ${game.totalWaves}`, `Level ${game.level} of 5${game.level === 5 ? ' · Boss on the final wave' : ''}`, wavePct) +
+        pauseRow('#ffd166', 'CREDITS', `${game.creditsEarned} RUN`, `Bank: ${formatScore(campaign.credits)} credits · Power ${shipPower()}`, null) +
+        pauseRow('#3df5ff', 'MANUAL AIM', 'ACTIVE', inputMode === 'touch' ? 'Aim with the right stick. Phase Dash with the DASH button.' : 'Aim with the mouse and hold fire. Phase Dash with Space.', null);
+      return;
+    }
+    if (game.mode === 'ranked' && game.duel) {
+      const d = game.duel;
+      const o = d.opponent;
+      ui.pauseInfoTitle.textContent = 'RANKED DUEL';
+      ui.pauseContractsCount.textContent = `${Math.max(0, Math.ceil(d.timeLeft))}s`;
+      ui.pauseContractsList.innerHTML =
+        pauseRow('#ff4d6d', o.name.toUpperCase(), `RATING ${o.rating}`, `Power ${o.power} · ${o.is_bot ? 'AI pilot' : 'Saved ship piloted by AI'}`, (o.hp / o.maxHp) * 100) +
+        pauseRow('#ffd166', 'ARENA STAKE', `${d.stake} CR`, 'Win to get double your stake back. Lose and the stake stays in the arena.', null) +
+        pauseRow('#3df5ff', 'AUTO-AIM', 'ACTIVE', inputMode === 'touch' ? 'Move with the left stick. Dash with the DASH button.' : 'Steer with WASD or arrows. Dash with Space. Your ship fires on its own.', null);
+      return;
+    }
+    ui.pauseInfoTitle.textContent = 'CONTRACTS';
     ui.pauseContractsCount.textContent = `${game.missionsCompleted || 0} DONE`;
     ui.pauseContractsList.innerHTML = game.missions.map((m) => {
       const pct = m.completed ? 100 : clamp(m.progress / m.goal, 0, 1) * 100;
@@ -3857,6 +5102,21 @@
     setState('paused');
     showScreen('pause');
     renderPauseContracts();
+    if (ui.pauseControls) ui.pauseControls.innerHTML = game.mode === 'ranked' ? RANKED_PAUSE_HINT : DEFAULT_PAUSE_HINT;
+    const restartBtn = ui.btnRestartPause;
+    const quitBtn = ui.btnQuit;
+    if (game.mode === 'ranked') {
+      restartBtn.hidden = true;
+      quitBtn.textContent = 'FORFEIT DUEL';
+    } else if (game.mode === 'planet') {
+      restartBtn.hidden = false;
+      restartBtn.textContent = 'RESTART LEVEL';
+      quitBtn.textContent = 'LEAVE LEVEL';
+    } else {
+      restartBtn.hidden = false;
+      restartBtn.textContent = 'RESTART RUN';
+      quitBtn.textContent = 'QUIT TO MENU';
+    }
   }
 
   function resumeGame() {
@@ -3876,19 +5136,686 @@
   function goMenu() {
     Sound.resume();
     Sound.play('ui');
-    if (daily.date !== todayKey()) daily = loadDailyProgress();
-    newRun();
+    refreshDailyIfNeeded();
+    newRun('endless');
+    setBodyMode('menu');
     setState('menu');
     showScreen('menu');
     ui.menuBest.textContent = padScore(bestScore);
     renderDailyUI();
     updateFrameUi();
+    renderMenuMeta();
+    refreshAccountUi();
     menuTime = 0;
     mouse.down = false;
     input.keys.clear();
     const ae = document.activeElement;
     if (ae && ae.blur) ae.blur();
     lastFrame = performance.now();
+  }
+
+  /* ───────────────────────────── Online, account and mode screens ───────────────────────────── */
+
+  let accountBusy = false;
+  let accountNeedsProfile = false;
+  let rankedBusy = false;
+  let leaderboardReturn = 'menu';
+  const boardCache = { power: null, rating: null };
+  const boardLoading = { power: false, rating: false };
+  const boardFailed = { power: false, rating: false };
+
+  function renderResultScreen(cfg) {
+    const card = ui.screenResult.querySelector('.modal-result');
+    if (card) {
+      card.classList.toggle('good', !!cfg.win);
+      card.style.setProperty('--result-accent', cfg.accent || '#ff4d6d');
+    }
+    ui.resultKicker.innerHTML = '<span class="eyebrow-dot"></span>' + escHtml(cfg.kicker || '// REPORT');
+    ui.resultTitle.textContent = cfg.title || '';
+    ui.resultSub.textContent = cfg.sub || '';
+    ui.resultStats.innerHTML = (cfg.stats || []).map((s) => (
+      `<div class="result-stat"><span>${escHtml(s.label)}</span><strong${s.tone ? ` class="tone-${s.tone}"` : ''}>${escHtml(s.value)}</strong></div>`
+    )).join('');
+    ui.resultNote.hidden = !cfg.note;
+    ui.resultNote.textContent = cfg.note || '';
+    ui.resultActions.hidden = !(cfg.actions && cfg.actions.length);
+    ui.resultActions.innerHTML = (cfg.actions || []).map((a) => (
+      `<button class="btn ${a.primary ? 'btn-primary' : 'btn-ghost'}" type="button" data-result-action="${escHtml(a.action)}"><span>${escHtml(a.label)}</span></button>`
+    )).join('');
+    ui.screenResult.scrollTop = 0;
+  }
+
+  function handleResultAction(action) {
+    Sound.resume();
+    Sound.play('ui');
+    if (action === 'planet-next') {
+      if (lastResult && lastResult.nextLevel) startPlanetLevel(lastResult.nextLevel.planet, lastResult.nextLevel.level);
+    } else if (action === 'planet-retry') {
+      if (lastResult) startPlanetLevel(lastResult.planet, lastResult.level);
+    } else if (action === 'open-planets') {
+      const p = lastResult && lastResult.planet ? lastResult.planet : selectedPlanet;
+      const lv = lastResult && lastResult.nextLevel ? lastResult.nextLevel.level : null;
+      openPlanetsScreen(p, lv);
+    } else if (action === 'duel-again') {
+      openRankedScreen();
+      findRankedFight();
+    } else if (action === 'open-ranked') {
+      openRankedScreen();
+    } else if (action === 'menu') {
+      goMenu();
+    }
+  }
+
+  function quitFromPause() {
+    if (game.mode === 'ranked' && game.duel && !game.duel.ended) {
+      finishDuel(false, 'forfeit');
+      return;
+    }
+    if (game.mode === 'planet') {
+      saveCampaignLocal();
+      queueCloudSync(true);
+    }
+    goMenu();
+  }
+
+  async function syncCloudNow() {
+    if (!online.user || !window.NeonOnline) return;
+    try {
+      const profile = await window.NeonOnline.syncProfile(campaignSavePayload(), settings.frame);
+      if (profile) {
+        online.profile = profile;
+        refreshAccountUi();
+      }
+    } catch (err) { /* keep playing, sync again on the next change */ }
+  }
+
+  function queueCloudSync(immediate = false) {
+    if (!online.user) return;
+    if (syncTimer) { window.clearTimeout(syncTimer); syncTimer = 0; }
+    if (immediate) {
+      syncCloudNow();
+      return;
+    }
+    syncTimer = window.setTimeout(() => {
+      syncTimer = 0;
+      syncCloudNow();
+    }, 1400);
+  }
+
+  function applyProfileToCampaign(profile) {
+    if (!profile) return;
+    const next = sanitizeCampaign({
+      ...(profile.save || {}),
+      credits: profile.credits != null ? profile.credits : (profile.save && profile.save.credits),
+      rating: profile.rating,
+      wins: profile.wins,
+      losses: profile.losses,
+    });
+    campaign = next;
+    selectedPlanet = clamp(selectedPlanet || campaign.planet, 1, PLANETS.length);
+    selectedLevel = clamp((campaign.progress[selectedPlanet] || 0) + 1, 1, 5);
+    saveCampaignLocal();
+  }
+
+  function renderMenuMeta() {
+    if (ui.menuBest) ui.menuBest.textContent = padScore(bestScore);
+    const pinfo = planetById(campaign.planet);
+    const nextLv = Math.min(5, (campaign.progress[campaign.planet] || 0) + 1);
+    if (ui.modePlanetsSub) ui.modePlanetsSub.textContent = `${pinfo.name} · Level ${nextLv}`;
+    if (ui.modeRankedSub) ui.modeRankedSub.textContent = `Rating ${campaign.rating} · ${formatScore(campaign.credits)} CR`;
+    if (ui.modeEndlessSub) ui.modeEndlessSub.textContent = `Best ${padScore(bestScore)}`;
+    if (ui.planetsCredits) ui.planetsCredits.textContent = formatScore(campaign.credits);
+    if (ui.rankedCredits) ui.rankedCredits.textContent = formatScore(campaign.credits);
+  }
+
+  function syncAccountModal() {
+    if (!ui.accountForms) return;
+    const signed = !!(online.user && online.profile);
+    ui.accountForms.hidden = signed;
+    ui.accountSigned.hidden = !signed;
+    if (signed) {
+      ui.accountTitle.textContent = 'PILOT LINKED';
+      ui.accountSub.textContent = 'Your ship, credits and rank are saved online.';
+      ui.accountPilot.textContent = online.profile.pilot_name;
+      ui.accountSyncNote.textContent = `Cloud save active · Rating ${campaign.rating} · Power ${shipPower()}`;
+    } else {
+      ui.accountTitle.textContent = 'PILOT ACCOUNT';
+      ui.accountSub.textContent = accountMode === 'signup'
+        ? 'Create an account to save your ship, credits and rank online.'
+        : 'Sign in to load your cloud save and leaderboard rank.';
+    }
+  }
+
+  function refreshAccountUi() {
+    const signed = !!(online.user && online.profile);
+    const pname = signed ? online.profile.pilot_name : 'Guest pilot';
+    if (ui.accountDot) ui.accountDot.classList.toggle('online', signed);
+    if (ui.accountKicker) ui.accountKicker.textContent = signed ? 'ONLINE PILOT' : 'GUEST PILOT';
+    if (ui.accountName) ui.accountName.textContent = signed ? `${pname} · ${formatScore(campaign.credits)} CR` : 'Local save only';
+    if (ui.btnAccount) ui.btnAccount.querySelector('span').textContent = signed ? 'ACCOUNT' : 'SIGN IN';
+    for (const btn of [ui.btnPlanetsAccount, ui.btnRankedAccount]) {
+      if (btn) btn.querySelector('span').textContent = signed ? pname.toUpperCase() : 'SIGN IN';
+    }
+    if (ui.planetsCredits) ui.planetsCredits.textContent = formatScore(campaign.credits);
+    if (ui.rankedCredits) ui.rankedCredits.textContent = formatScore(campaign.credits);
+    syncAccountModal();
+    renderMenuMeta();
+  }
+
+  function showAccountError(msg) {
+    ui.accountError.textContent = msg || '';
+    ui.accountError.hidden = !msg;
+  }
+
+  function setAccountTab(tab) {
+    accountMode = tab === 'signup' ? 'signup' : 'signin';
+    if (accountMode === 'signin') accountNeedsProfile = false;
+    const signup = accountMode === 'signup';
+    ui.tabSignin.classList.toggle('selected', !signup);
+    ui.tabSignup.classList.toggle('selected', signup);
+    ui.tabSignin.setAttribute('aria-selected', String(!signup));
+    ui.tabSignup.setAttribute('aria-selected', String(signup));
+    ui.fieldPilot.hidden = !signup;
+    ui.accPassword.setAttribute('autocomplete', signup ? 'new-password' : 'current-password');
+    ui.btnAccountSubmit.querySelector('span').textContent = accountNeedsProfile ? 'FINISH SETUP' : signup ? 'CREATE ACCOUNT' : 'SIGN IN';
+    showAccountError('');
+    syncAccountModal();
+  }
+
+  function openAccountModal(returnState) {
+    accountReturn = returnState && returnState !== 'account' ? returnState : 'menu';
+    accountNeedsProfile = false;
+    setAccountTab('signin');
+    ui.accPassword.value = '';
+    showAccountError('');
+    Sound.resume();
+    Sound.play('ui');
+    setState('account');
+    showScreen('account');
+    focusAccountFirstField();
+  }
+
+  function focusAccountFirstField() {
+    if (online.user && online.profile) return;
+    const field = accountMode === 'signup' ? ui.accName : ui.accEmail;
+    try { field.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+  }
+
+  function closeAccountModal() {
+    Sound.play('ui');
+    const ret = accountReturn || 'menu';
+    if (ret === 'planets') {
+      setState('planets');
+      showScreen('planets');
+      renderPlanetScreen();
+    } else if (ret === 'ranked') {
+      setState('ranked');
+      showScreen('ranked');
+      renderRankedScreen();
+    } else {
+      setState('menu');
+      showScreen('menu');
+      renderMenuMeta();
+    }
+    refreshAccountUi();
+    const ae = document.activeElement;
+    if (ae && ae.blur) ae.blur();
+  }
+
+  async function submitAccountForm(ev) {
+    if (ev) ev.preventDefault();
+    if (accountBusy) return;
+    showAccountError('');
+    if (!window.NeonOnline) {
+      showAccountError('Online services are not available right now.');
+      return;
+    }
+    const email = ui.accEmail.value.trim();
+    const password = ui.accPassword.value;
+    const name = ui.accName.value.trim();
+    const signup = accountMode === 'signup';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showAccountError('Enter a valid email address.'); return; }
+    if (password.length < 6) { showAccountError('Password must be at least 6 characters.'); return; }
+    if (signup && !/^[A-Za-z0-9_ .-]{2,18}$/.test(name)) {
+      showAccountError('Pilot name must be 2 to 18 letters, numbers, spaces, dots, dashes or underscores.');
+      return;
+    }
+    accountBusy = true;
+    const span = ui.btnAccountSubmit.querySelector('span');
+    const oldLabel = span.textContent;
+    span.textContent = accountNeedsProfile ? 'SAVING...' : signup ? 'CREATING...' : 'SIGNING IN...';
+    ui.btnAccountSubmit.disabled = true;
+    try {
+      let profile = null;
+      if (accountNeedsProfile && online.user) {
+        profile = await window.NeonOnline.createProfile(name, campaignSavePayload(), settings.frame);
+        accountNeedsProfile = false;
+      } else if (signup) {
+        profile = await window.NeonOnline.signUp(email, password, name, campaignSavePayload(), settings.frame);
+      } else {
+        const res = await window.NeonOnline.signIn(email, password);
+        if (res.needsProfile) {
+          accountNeedsProfile = true;
+          setAccountTab('signup');
+          accountNeedsProfile = true;
+          ui.btnAccountSubmit.querySelector('span').textContent = 'FINISH SETUP';
+          showAccountError('Pick a pilot name to finish setting up this account.');
+          return;
+        }
+        profile = res.profile;
+      }
+      const st = window.NeonOnline.state();
+      online.available = st.available;
+      online.user = st.user;
+      online.profile = profile || st.profile;
+      applyProfileToCampaign(online.profile);
+      Sound.play('upgrade');
+      refreshAccountUi();
+      syncAccountModal();
+      const ret = accountReturn || 'menu';
+      if (ret === 'planets') { setState('planets'); showScreen('planets'); renderPlanetScreen(); }
+      else if (ret === 'ranked') { setState('ranked'); showScreen('ranked'); renderRankedScreen(); loadLeaderboard('power', true); loadLeaderboard('rating', true); }
+      else { setState('menu'); showScreen('menu'); renderMenuMeta(); }
+      const pilot = online.profile ? online.profile.pilot_name : 'Pilot';
+      showToast('PILOT LINKED', pilot, 'Cloud saves and online rank are active.', '#3df5ff', 2800);
+    } catch (err) {
+      showAccountError(err && err.message ? err.message : 'Could not complete that request. Try again.');
+    } finally {
+      accountBusy = false;
+      ui.btnAccountSubmit.disabled = false;
+      if (span) span.textContent = accountNeedsProfile ? 'FINISH SETUP' : accountMode === 'signup' ? 'CREATE ACCOUNT' : 'SIGN IN';
+    }
+  }
+
+  async function doAccountSignOut() {
+    if (!window.NeonOnline) return;
+    try { await window.NeonOnline.signOut(); } catch (err) { /* ignore */ }
+    online.user = null;
+    online.profile = null;
+    accountNeedsProfile = false;
+    refreshAccountUi();
+    syncAccountModal();
+    Sound.play('ui');
+    showToast('SIGNED OUT', 'Playing as guest', 'Your cloud save stays safe online.', '#8da3c8', 2600);
+  }
+
+  async function initOnline() {
+    if (!window.NeonOnline) {
+      online.available = false;
+      refreshAccountUi();
+      return;
+    }
+    window.NeonOnline.onChange((st) => {
+      online.available = st.available;
+      online.user = st.user;
+      online.profile = st.profile;
+      refreshAccountUi();
+    });
+    try {
+      const st = await window.NeonOnline.init();
+      online.available = st.available;
+      online.user = st.user;
+      online.profile = st.profile;
+      if (st.profile) applyProfileToCampaign(st.profile);
+      refreshAccountUi();
+      if (game && game.state === 'menu') renderMenuMeta();
+    } catch (err) {
+      online.available = false;
+      refreshAccountUi();
+    }
+  }
+
+  /* Planet map */
+
+  function openPlanetsScreen(planet, level) {
+    Sound.resume();
+    Sound.play('ui');
+    const p = clamp(Number(planet) || selectedPlanet || campaign.planet, 1, PLANETS.length);
+    selectedPlanet = p;
+    const cleared = Math.min(5, campaign.progress[p] || 0);
+    const nextDefault = Math.min(5, cleared + 1);
+    const wanted = level == null ? nextDefault : clamp(Number(level) || 1, 1, 5);
+    selectedLevel = p <= campaign.planet ? wanted : 1;
+    setBodyMode('menu');
+    setState('planets');
+    showScreen('planets');
+    renderPlanetScreen();
+    refreshAccountUi();
+    const ae = document.activeElement;
+    if (ae && ae.blur) ae.blur();
+  }
+
+  function buyUpgrade(id) {
+    const def = SHIP_UPGRADES.find((u) => u.id === id);
+    if (!def) return;
+    const lvl = campaign.upgrades[id] || 0;
+    if (lvl >= def.max) return;
+    const cost = shipUpgradeCost(def, lvl);
+    if (campaign.credits < cost) { Sound.play('ui'); return; }
+    campaign.credits -= cost;
+    campaign.upgrades[id] = lvl + 1;
+    saveCampaignLocal();
+    queueCloudSync(true);
+    Sound.init();
+    Sound.resume();
+    Sound.play('upgrade');
+    renderPlanetScreen();
+    refreshAccountUi();
+  }
+
+  function renderPlanetScreen() {
+    if (!ui.screenPlanets) return;
+    const sel = clamp(selectedPlanet, 1, PLANETS.length);
+    const pinfo = planetById(sel);
+    const unlockedPlanet = sel <= campaign.planet;
+    const cleared = unlockedPlanet ? Math.min(5, campaign.progress[sel] || 0) : 0;
+    const maxLevel = unlockedPlanet ? Math.min(5, cleared + 1) : 0;
+    if (selectedLevel > maxLevel) selectedLevel = Math.max(1, maxLevel);
+    selectedLevel = clamp(selectedLevel, 1, 5);
+    const levelAvailable = unlockedPlanet && selectedLevel <= maxLevel;
+
+    ui.planetsCredits.textContent = formatScore(campaign.credits);
+    ui.planetOrbs.innerHTML = PLANETS.map((p) => {
+      const unlocked = p.id <= campaign.planet;
+      const done = unlocked && (campaign.progress[p.id] || 0) >= 5;
+      const prog = unlocked ? (campaign.progress[p.id] || 0) : 0;
+      const cls = `planet-orb${p.id === sel ? ' selected' : ''}${unlocked ? '' : ' locked'}${done ? ' done' : ''}`;
+      return `<button class="${cls}" type="button" data-planet="${p.id}" style="--p-color:${p.color};--p-glow:${p.glow}">` +
+        `<span class="orb-visual"><i></i></span>` +
+        `<span class="orb-copy"><small>PLANET 0${p.id}</small><strong>${escHtml(p.name)}</strong><em>${!unlocked ? 'LOCKED' : done ? 'CLEARED' : `${prog} / 5 CLEARED`}</em></span>` +
+        `</button>`;
+    }).join('');
+
+    const bossName = (ENEMY_TYPES[pinfo.boss] || ENEMY_TYPES.boss).name;
+    ui.planetInfo.innerHTML =
+      `<div class="planet-hero" style="--p-color:${pinfo.color};--p-glow:${pinfo.glow}">` +
+        `<div class="planet-hero-orb"><i></i></div>` +
+        `<div class="planet-hero-copy">` +
+          `<span class="eyebrow">PLANET 0${pinfo.id} <span class="eyebrow-id">// ${unlockedPlanet ? (cleared >= 5 ? 'CONQUERED' : `${cleared} OF 5 CLEARED`) : 'LOCKED'}</span></span>` +
+          `<h3>${escHtml(pinfo.name)}</h3>` +
+          `<p class="planet-sub">${escHtml(pinfo.subtitle)}</p>` +
+          `<p class="planet-desc">${escHtml(pinfo.desc)}</p>` +
+          `<div class="planet-boss-tag">LEVEL 5 BOSS: ${escHtml(bossName)}</div>` +
+        `</div>` +
+      `</div>`;
+
+    ui.planetLevels.innerHTML = [1, 2, 3, 4, 5].map((lv) => {
+      const done = unlockedPlanet && lv <= cleared;
+      const next = unlockedPlanet && lv === maxLevel && cleared < 5;
+      const available = unlockedPlanet && lv <= maxLevel;
+      const isBoss = lv === 5;
+      const cls = `planet-level${lv === selectedLevel ? ' selected' : ''}${done ? ' cleared' : ''}${next ? ' next' : ''}${isBoss ? ' boss' : ''}${available ? '' : ' locked'}`;
+      const stateLabel = !unlockedPlanet ? 'LOCKED' : done ? 'CLEARED' : next ? 'NEXT UP' : available ? 'REPLAY' : 'LOCKED';
+      return `<button class="${cls}" type="button" data-level="${lv}" ${available ? '' : 'disabled'} aria-label="Level ${lv} ${stateLabel}">` +
+        `<span class="level-node">${done ? '✓' : isBoss ? 'B' : lv}</span>` +
+        `<span class="level-copy"><strong>${isBoss ? 'BOSS' : 'LEVEL ' + lv}</strong><small>${stateLabel}</small></span>` +
+        `</button>`;
+    }).join('');
+
+    const launchSpan = ui.btnPlanetLaunch.querySelector('span');
+    if (!unlockedPlanet) {
+      launchSpan.textContent = 'PLANET LOCKED';
+      ui.btnPlanetLaunch.disabled = true;
+      const prev = planetById(Math.max(1, pinfo.id - 1));
+      ui.planetHint.textContent = `Clear ${prev.name} to unlock this planet.`;
+    } else {
+      const lvDone = selectedLevel <= cleared;
+      launchSpan.textContent = selectedLevel === 5 ? (lvDone ? 'REPLAY BOSS' : 'FIGHT BOSS') : lvDone ? `REPLAY LEVEL ${selectedLevel}` : `LAUNCH LEVEL ${selectedLevel}`;
+      ui.btnPlanetLaunch.disabled = !levelAvailable;
+      ui.planetHint.textContent = selectedLevel === 5
+        ? `Final level. Beat ${bossName.replace(/^THE /, '')} to unlock ${pinfo.id < PLANETS.length ? planetById(pinfo.id + 1).name : 'the end of the campaign'}.`
+        : 'Clear 3 waves to finish the level. Replay cleared levels any time to farm credits.';
+    }
+
+    const ship = buildShipSnapshot(settings.frame, campaign.upgrades);
+    const frameDef = FRAMES[ship.frame] || FRAMES.vanguard;
+    ui.shipBayTitle.textContent = frameDef.name;
+    ui.shipPower.textContent = String(ship.power);
+    ui.shipStats.innerHTML =
+      `<span><small>HULL</small><b>${ship.maxHp}</b></span>` +
+      `<span><small>DAMAGE</small><b>${ship.damage}</b></span>` +
+      `<span><small>FIRE RATE</small><b>${ship.fireRate}/s</b></span>` +
+      `<span><small>SPEED</small><b>${ship.speed}</b></span>` +
+      `<span><small>DASH</small><b>${ship.dashCd}s</b></span>`;
+    ui.shipUpgradeList.innerHTML = SHIP_UPGRADES.map((def) => {
+      const lvl = campaign.upgrades[def.id] || 0;
+      const maxed = lvl >= def.max;
+      const cost = shipUpgradeCost(def, lvl);
+      const afford = campaign.credits >= cost;
+      const pct = (lvl / def.max) * 100;
+      return `<div class="ship-upgrade${maxed ? ' maxed' : ''}" style="--u-color:${def.color}">` +
+        `<div class="su-head"><span class="su-name">${escHtml(def.name)}</span><span class="su-level">LV ${lvl} / ${def.max}</span></div>` +
+        `<p class="su-desc">${escHtml(def.desc)}</p>` +
+        `<i class="su-bar"><b style="width:${pct.toFixed(0)}%"></b></i>` +
+        `<button class="btn btn-ghost su-buy" type="button" data-buy="${def.id}" ${maxed || !afford ? 'disabled' : ''}>` +
+          `<span>${maxed ? 'MAXED' : `UPGRADE · ${formatScore(cost)} CR`}</span>` +
+        `</button>` +
+        `</div>`;
+    }).join('');
+    refreshAccountUi();
+  }
+
+  /* Ranked lobby and leaderboard */
+
+  function localBoardRows(sort) {
+    const rows = BOT_PILOTS.map((bot) => {
+      const ship = buildShipSnapshot(bot.frame, bot.upgrades);
+      const wins = Math.max(0, Math.floor((bot.rating - 700) / 20));
+      const losses = Math.max(0, Math.floor((1300 - bot.rating) / 25));
+      return { id: bot.id, pilot_name: bot.pilot_name, power: ship.power, rating: bot.rating, wins, losses, planet: 1, level: 1, frame: bot.frame, is_bot: true };
+    });
+    const signed = !!(online.user && online.profile);
+    rows.push({
+      id: 'local-pilot', pilot_name: signed ? online.profile.pilot_name : 'You (guest)',
+      power: shipPower(), rating: campaign.rating, wins: campaign.wins, losses: campaign.losses,
+      planet: campaign.planet, level: Math.min(5, (campaign.progress[campaign.planet] || 0) + 1), frame: settings.frame, is_bot: false,
+    });
+    rows.sort((a, b) => sort === 'rating' ? (b.rating - a.rating || b.power - a.power) : (b.power - a.power || b.rating - a.rating));
+    return rows.map((r, i) => ({ ...r, rank: i + 1 }));
+  }
+
+  function getBoardRows(sort) {
+    const s = sort === 'rating' ? 'rating' : 'power';
+    if (Array.isArray(boardCache[s]) && boardCache[s].length && !boardFailed[s]) return boardCache[s];
+    return localBoardRows(s);
+  }
+
+  function ratingTitle(rating) {
+    if (rating >= 1450) return 'GRID CHAMPION';
+    if (rating >= 1300) return 'STAR BREAKER';
+    if (rating >= 1150) return 'VOID CHALLENGER';
+    if (rating >= 1020) return 'ARENA REGULAR';
+    return 'SCRAPYARD ROOKIE';
+  }
+
+  function openRankedScreen() {
+    Sound.resume();
+    Sound.play('ui');
+    setBodyMode('menu');
+    setState('ranked');
+    showScreen('ranked');
+    renderRankedScreen();
+    refreshAccountUi();
+    loadLeaderboard('power', true);
+    loadLeaderboard('rating', true);
+    const ae = document.activeElement;
+    if (ae && ae.blur) ae.blur();
+  }
+
+  function renderRankedMiniBoard() {
+    if (!ui.rankedMiniBoard) return;
+    const rows = getBoardRows('power').slice(0, 5);
+    if (boardLoading.power && !boardCache.power) {
+      ui.rankedMiniBoard.innerHTML = '<p class="board-empty">Loading standings...</p>';
+      return;
+    }
+    const me = (online.user && online.profile) ? online.profile.pilot_name : null;
+    ui.rankedMiniBoard.innerHTML = `<div class="mini-row mini-head"><span>#</span><span>PILOT</span><span>POWER</span><span>RATING</span></div>` +
+      rows.map((r) => `<div class="mini-row${me && r.pilot_name === me ? ' me' : ''}"><span>${r.rank}</span><span>${escHtml(r.pilot_name)}${r.is_bot ? ' <i>AI</i>' : ''}</span><span>${r.power}</span><span>${r.rating}</span></div>`).join('') +
+      (boardFailed.power ? '<p class="board-empty">Offline standings shown.</p>' : '');
+  }
+
+  function renderRankedScreen() {
+    if (!ui.screenRanked) return;
+    const affordable = RANKED_STAKES.filter((s) => campaign.credits >= s);
+    if (!affordable.includes(rankedStake)) rankedStake = affordable.length ? affordable[affordable.length - 1] : RANKED_STAKES[0];
+    ui.rankedCredits.textContent = formatScore(campaign.credits);
+    ui.rankedRating.textContent = String(campaign.rating);
+    ui.rankedRecord.textContent = `${campaign.wins} WINS · ${campaign.losses} LOSSES`;
+    ui.rankedRankTitle.textContent = ratingTitle(campaign.rating);
+    ui.stakeOptions.innerHTML = RANKED_STAKES.map((s) => {
+      const can = campaign.credits >= s;
+      return `<button class="stake-btn${s === rankedStake ? ' selected' : ''}" type="button" role="radio" aria-checked="${s === rankedStake}" data-stake="${s}" ${can ? '' : 'disabled'}>` +
+        `<strong>${s}</strong><span>CREDITS</span></button>`;
+    }).join('');
+    ui.stakeDesc.textContent = `Stake ${rankedStake} credits. Win and you get ${rankedStake * 2} back plus rating. Lose and the ${rankedStake} credit stake stays in the arena.`;
+    const ship = buildShipSnapshot(settings.frame, campaign.upgrades);
+    const frameDef = FRAMES[ship.frame] || FRAMES.vanguard;
+    ui.rankedShip.innerHTML =
+      `<div class="ranked-ship-head"><span class="eyebrow">YOUR DUEL SHIP</span><strong style="color:${frameDef.color}">${escHtml(frameDef.name)}</strong><small>POWER ${ship.power}</small></div>` +
+      `<div class="ranked-ship-stats">` +
+        `<span><small>HULL</small><b>${ship.maxHp * 10}</b></span>` +
+        `<span><small>DAMAGE</small><b>${ship.damage}</b></span>` +
+        `<span><small>FIRE RATE</small><b>${ship.fireRate}/s</b></span>` +
+        `<span><small>SPEED</small><b>${ship.speed}</b></span>` +
+        `<span><small>DASH</small><b>${ship.dashCd}s</b></span>` +
+      `</div>` +
+      `<p class="ranked-ship-note">Hull is scaled x10 for duels. Change your Pilot Frame on the main menu and upgrade the ship in Planets.</p>`;
+    const canFight = campaign.credits >= 50 && !rankedBusy;
+    ui.btnRankedFight.disabled = !canFight;
+    ui.btnRankedFight.querySelector('span').textContent = campaign.credits < 50 ? 'NEED 50 CREDITS' : rankedBusy ? 'SEARCHING...' : `FIND DUEL · ${rankedStake} CR`;
+    const signed = !!(online.user && online.profile);
+    ui.rankedGuestNote.textContent = campaign.credits < 50
+      ? 'You need at least 50 credits to stake a duel. Earn credits in Planets first.'
+      : signed
+        ? 'Online matchmaking is on. You will face a real pilot\'s saved ship when one is close to your rating, with sparring AI as backup.'
+        : 'Playing as guest. Duel rating and credits save on this device. Sign in to join the online leaderboard and face other pilots.';
+    renderRankedMiniBoard();
+  }
+
+  async function findRankedFight() {
+    if (rankedBusy) return;
+    const affordable = RANKED_STAKES.filter((s) => campaign.credits >= s);
+    if (!affordable.includes(rankedStake)) {
+      renderRankedScreen();
+      return;
+    }
+    rankedBusy = true;
+    if (ui.btnRankedFight) {
+      ui.btnRankedFight.disabled = true;
+      ui.btnRankedFight.querySelector('span').textContent = 'SEARCHING FOR OPPONENT...';
+    }
+    let raw = null;
+    let isOnlineMatch = false;
+    if (online.user && window.NeonOnline) {
+      try {
+        raw = await window.NeonOnline.findMatch(campaign.rating);
+        isOnlineMatch = !!raw;
+      } catch (err) {
+        raw = null;
+        isOnlineMatch = false;
+      }
+    }
+    if (!raw) {
+      const bot = localBotOpponent(campaign.rating);
+      raw = { id: bot.id, pilot_name: bot.name, rating: bot.rating, power: bot.power, frame: bot.frame, ship: bot.ship, is_bot: true };
+      isOnlineMatch = false;
+    }
+    rankedBusy = false;
+    const started = startRankedDuel(raw, rankedStake, isOnlineMatch);
+    if (!started) {
+      ui.btnRankedFight.disabled = false;
+      renderRankedScreen();
+    }
+  }
+
+  async function loadLeaderboard(sort, force = false) {
+    const s = sort === 'rating' ? 'rating' : 'power';
+    if (!window.NeonOnline) {
+      boardFailed[s] = true;
+      renderLeaderboard();
+      renderRankedMiniBoard();
+      return;
+    }
+    if (!force && Array.isArray(boardCache[s]) && boardCache[s].length && !boardFailed[s]) {
+      renderLeaderboard();
+      renderRankedMiniBoard();
+      return;
+    }
+    boardLoading[s] = true;
+    renderLeaderboard();
+    renderRankedMiniBoard();
+    try {
+      const rows = await window.NeonOnline.getLeaderboard(s);
+      boardCache[s] = Array.isArray(rows) ? rows : [];
+      boardFailed[s] = false;
+    } catch (err) {
+      boardFailed[s] = true;
+    }
+    boardLoading[s] = false;
+    renderLeaderboard();
+    renderRankedMiniBoard();
+  }
+
+  function openLeaderboard(fromState) {
+    leaderboardReturn = fromState === 'ranked' ? 'ranked' : 'menu';
+    Sound.resume();
+    Sound.play('ui');
+    setState('leaderboard');
+    showScreen('leaderboard');
+    renderLeaderboard();
+    loadLeaderboard(leaderboardSort, true);
+    const ae = document.activeElement;
+    if (ae && ae.blur) ae.blur();
+  }
+
+  function closeLeaderboard() {
+    Sound.play('ui');
+    if (leaderboardReturn === 'ranked') {
+      setState('ranked');
+      showScreen('ranked');
+      renderRankedScreen();
+    } else {
+      setState('menu');
+      showScreen('menu');
+      renderMenuMeta();
+      refreshAccountUi();
+    }
+  }
+
+  function renderLeaderboard() {
+    if (!ui.screenLeaderboard) return;
+    const tabs = ui.screenLeaderboard.querySelectorAll('.board-tab');
+    for (const tab of tabs) {
+      const on = tab.dataset.board === leaderboardSort;
+      tab.classList.toggle('selected', on);
+      tab.setAttribute('aria-selected', String(on));
+    }
+    const rows = getBoardRows(leaderboardSort);
+    const me = (online.user && online.profile) ? online.profile.pilot_name : null;
+    if (boardLoading[leaderboardSort] && !boardCache[leaderboardSort]) {
+      ui.leaderboardList.innerHTML = '<p class="board-empty">Loading standings...</p>';
+    } else {
+      const head = leaderboardSort === 'rating'
+        ? '<div class="leader-row leader-head"><span>#</span><span>PILOT</span><span>RATING</span><span>W / L</span><span>POWER</span></div>'
+        : '<div class="leader-row leader-head"><span>#</span><span>PILOT</span><span>POWER</span><span>RATING</span><span>W / L</span></div>';
+      const body = rows.slice(0, 60).map((r) => {
+        const numA = leaderboardSort === 'rating' ? r.rating : r.power;
+        const numB = leaderboardSort === 'rating' ? r.power : r.rating;
+        return `<div class="leader-row${me && r.pilot_name === me ? ' me' : ''}${r.is_bot ? ' bot' : ''}">` +
+          `<span class="leader-rank">${r.rank}</span>` +
+          `<span class="leader-name">${escHtml(r.pilot_name)}${r.is_bot ? ' <i>AI</i>' : ''}${me && r.pilot_name === me ? ' <em>YOU</em>' : ''}</span>` +
+          `<span>${numA}</span><span>${numB}</span><span>${r.wins} / ${r.losses}</span>` +
+          `</div>`;
+      }).join('');
+      ui.leaderboardList.innerHTML = head + body;
+    }
+    let note = leaderboardSort === 'rating'
+      ? 'Ranked rating comes from duels. Win to climb, lose and you drop.'
+      : 'Power comes from permanent ship upgrades bought with credits in Planets.';
+    if (boardFailed[leaderboardSort]) note += ' The arena is offline, so local standings are shown.';
+    else if (!(online.user && online.profile)) note += ' Sign in to put your own name on the board.';
+    ui.leaderboardNote.textContent = note;
   }
 
   /* ───────────────────────────── Augment selection ───────────────────────────── */
@@ -4015,7 +5942,6 @@
     }
     ui.optDifficulty.value = settings.difficulty;
     ui.optDifficultyDesc.textContent = (DIFFICULTIES[settings.difficulty] || DIFFICULTIES.pilot).desc;
-    ui.optAssist.value = settings.assist;
     ui.optStickSize.value = settings.stickSize;
     ui.optShake.value = settings.shake;
     ui.optVolume.value = String(settings.volume);
@@ -4125,7 +6051,30 @@
       }
       return;
     }
+    if (game.state === 'account') {
+      if (!e.repeat && code === 'Escape') {
+        e.preventDefault();
+        closeAccountModal();
+      }
+      return;
+    }
     if (typing) return;
+
+    if (game.state === 'result') {
+      if (!e.repeat && code === 'Enter') {
+        e.preventDefault();
+        const btn = ui.resultActions.querySelector('.btn-primary');
+        if (btn) btn.click();
+      }
+      return;
+    }
+    if (game.state === 'leaderboard' || game.state === 'planets' || game.state === 'ranked') {
+      if (!e.repeat && code === 'Escape') {
+        e.preventDefault();
+        if (game.state === 'leaderboard') closeLeaderboard(); else goMenu();
+      }
+      return;
+    }
 
     if (code === 'KeyM' && !e.repeat) {
       e.preventDefault();
@@ -4167,15 +6116,27 @@
       return;
     }
 
-    if (game.state === 'menu' || game.state === 'gameover') {
+    if (game.state === 'menu') {
       if (e.repeat) return;
       if (code === 'Enter') {
         const ae = document.activeElement;
         if (!ae || ae === document.body || ae === canvas) {
           e.preventDefault();
-          startGame();
+          openPlanetsScreen();
         }
-      } else if (code === 'Escape' && game.state === 'gameover') {
+      }
+      return;
+    }
+
+    if (game.state === 'gameover') {
+      if (e.repeat) return;
+      if (code === 'Enter') {
+        const ae = document.activeElement;
+        if (!ae || ae === document.body || ae === canvas) {
+          e.preventDefault();
+          startEndless();
+        }
+      } else if (code === 'Escape') {
         e.preventDefault();
         goMenu();
       }
@@ -4374,12 +6335,24 @@
 
   /* ───────────────────────────── Wiring & init ───────────────────────────── */
 
-  ui.btnStart.addEventListener('click', startGame);
-  ui.btnRetry.addEventListener('click', startGame);
+  ui.btnModePlanets.addEventListener('click', () => openPlanetsScreen());
+  ui.btnModeRanked.addEventListener('click', () => openRankedScreen());
+  ui.btnModeEndless.addEventListener('click', startEndless);
+  ui.btnLeaderboardMenu.addEventListener('click', () => openLeaderboard('menu'));
+  ui.btnAccount.addEventListener('click', () => openAccountModal('menu'));
+  ui.btnPlanetsAccount.addEventListener('click', () => openAccountModal('planets'));
+  ui.btnRankedAccount.addEventListener('click', () => openAccountModal('ranked'));
+  ui.btnPlanetsBack.addEventListener('click', goMenu);
+  ui.btnRankedBack.addEventListener('click', goMenu);
+  ui.btnRetry.addEventListener('click', startEndless);
   ui.btnResume.addEventListener('click', resumeGame);
-  ui.btnRestartPause.addEventListener('click', startGame);
-  ui.btnQuit.addEventListener('click', goMenu);
-  ui.btnMenu.addEventListener('click', goMenu);
+  ui.btnRestartPause.addEventListener('click', () => {
+    if (game.mode === 'ranked') return;
+    Sound.play('ui');
+    if (game.mode === 'planet') startPlanetLevel(game.planet, game.level);
+    else startEndless();
+  });
+  ui.btnQuit.addEventListener('click', quitFromPause);
   ui.btnPause.addEventListener('click', togglePauseFromButton);
   ui.btnOptionsMenu.addEventListener('click', () => openOptions('menu'));
   ui.btnOptionsPause.addEventListener('click', () => openOptions('pause'));
@@ -4400,9 +6373,61 @@
     chooseUpgrade(Number(card.dataset.index));
   });
 
+  ui.btnPlanetLaunch.addEventListener('click', () => startPlanetLevel(selectedPlanet, selectedLevel));
+  ui.planetOrbs.addEventListener('click', (e) => {
+    const btn = e.target.closest ? e.target.closest('[data-planet]') : null;
+    if (!btn) return;
+    selectedPlanet = clamp(Number(btn.dataset.planet) || 1, 1, PLANETS.length);
+    const cleared = selectedPlanet <= campaign.planet ? Math.min(5, campaign.progress[selectedPlanet] || 0) : 0;
+    selectedLevel = selectedPlanet <= campaign.planet ? Math.min(5, cleared + 1) : 1;
+    Sound.resume();
+    Sound.play('ui');
+    renderPlanetScreen();
+  });
+  ui.planetLevels.addEventListener('click', (e) => {
+    const btn = e.target.closest ? e.target.closest('[data-level]') : null;
+    if (!btn || btn.disabled) return;
+    selectedLevel = clamp(Number(btn.dataset.level) || 1, 1, 5);
+    Sound.play('ui');
+    renderPlanetScreen();
+  });
+  ui.shipUpgradeList.addEventListener('click', (e) => {
+    const btn = e.target.closest ? e.target.closest('[data-buy]') : null;
+    if (!btn || btn.disabled) return;
+    buyUpgrade(btn.dataset.buy);
+  });
+  ui.stakeOptions.addEventListener('click', (e) => {
+    const btn = e.target.closest ? e.target.closest('[data-stake]') : null;
+    if (!btn || btn.disabled) return;
+    rankedStake = RANKED_STAKES.includes(Number(btn.dataset.stake)) ? Number(btn.dataset.stake) : 50;
+    Sound.play('ui');
+    renderRankedScreen();
+  });
+  ui.btnRankedFight.addEventListener('click', findRankedFight);
+  ui.btnRankedFullboard.addEventListener('click', () => openLeaderboard('ranked'));
+  ui.btnLeaderboardClose.addEventListener('click', closeLeaderboard);
+  ui.screenLeaderboard.addEventListener('click', (e) => {
+    const tab = e.target.closest ? e.target.closest('.board-tab') : null;
+    if (!tab) return;
+    leaderboardSort = tab.dataset.board === 'rating' ? 'rating' : 'power';
+    Sound.play('ui');
+    renderLeaderboard();
+    loadLeaderboard(leaderboardSort, false);
+  });
+  ui.resultActions.addEventListener('click', (e) => {
+    const btn = e.target.closest ? e.target.closest('[data-result-action]') : null;
+    if (btn) handleResultAction(btn.dataset.resultAction);
+  });
+
+  ui.tabSignin.addEventListener('click', () => { if (!accountBusy) setAccountTab('signin'); });
+  ui.tabSignup.addEventListener('click', () => { if (!accountBusy) setAccountTab('signup'); });
+  ui.accountForm.addEventListener('submit', submitAccountForm);
+  ui.btnAccountClose.addEventListener('click', closeAccountModal);
+  ui.btnAccountDone.addEventListener('click', closeAccountModal);
+  ui.btnAccountSignout.addEventListener('click', doAccountSignOut);
+
   ui.optInput.addEventListener('change', () => { settings.input = ui.optInput.value; optionsChanged(); });
   ui.optDifficulty.addEventListener('change', () => { settings.difficulty = ui.optDifficulty.value; optionsChanged(); });
-  ui.optAssist.addEventListener('change', () => { settings.assist = ui.optAssist.value; optionsChanged(); });
   ui.optStickSize.addEventListener('change', () => { settings.stickSize = ui.optStickSize.value; optionsChanged(); });
   ui.optShake.addEventListener('change', () => { settings.shake = ui.optShake.value; optionsChanged(); });
   ui.optVolume.addEventListener('input', () => {
@@ -4429,10 +6454,14 @@
   renderDailyUI();
   updateFrameUi();
   syncOptionsUi();
+  setBodyMode('menu');
+  renderMenuMeta();
+  refreshAccountUi();
   showScreen('menu');
   resize();
   resetCamera();
   syncHud(true);
+  initOnline();
   requestAnimationFrame((now) => {
     lastFrame = now;
     requestAnimationFrame(frame);
@@ -4460,11 +6489,33 @@
         missionRefs: game.missions.map((m) => ({ id: m.id, progress: Math.round(m.progress * 10) / 10, goal: m.goal, done: m.completed })),
         missionsCompleted: game.missionsCompleted, daily: { ...daily, def: getDailyDef().id },
         touch: { moveX: touch.moveX, moveY: touch.moveY, aimX: touch.aimX, aimY: touch.aimY, aiming: touch.aiming },
+        mode: game.mode, planet: game.planet, level: game.level, totalWaves: game.totalWaves, creditsEarned: game.creditsEarned || 0,
+        missions: game.missions.length, campaign: { credits: campaign.credits, upgrades: { ...campaign.upgrades }, planet: campaign.planet, progress: { ...campaign.progress }, rating: campaign.rating, wins: campaign.wins, losses: campaign.losses, power: shipPower() },
+        online: { available: online.available, user: online.user ? { id: online.user.id, email: online.user.email } : null, profile: online.profile ? { pilot_name: online.profile.pilot_name, rating: online.profile.rating, credits: online.profile.credits, power: online.profile.power } : null },
+        duel: game.duel ? {
+          intro: game.duel.intro, timeLeft: game.duel.timeLeft, stake: game.duel.stake, online: game.duel.online, ended: game.duel.ended,
+          opponent: { name: game.duel.opponent.name, rating: game.duel.opponent.rating, power: game.duel.opponent.power, hp: game.duel.opponent.hp, maxHp: game.duel.opponent.maxHp, dead: game.duel.opponent.dead, is_bot: game.duel.opponent.is_bot, id: game.duel.opponent.id },
+          result: game.duel.result || null,
+        } : null,
       };
     },
-    start: startGame, pause: openPause, resume: resumeGame, choose: chooseUpgrade, menu: goMenu,
+    start: startEndless, pause: openPause, resume: resumeGame, choose: chooseUpgrade, menu: goMenu,
     options: openOptions, closeOptions,
+    openPlanets: openPlanetsScreen, openRanked: openRankedScreen, openLeaderboard, startPlanetLevel,
     debug: {
+      setCredits(v) { campaign.credits = Math.max(0, Math.round(Number(v) || 0)); saveCampaignLocal(); queueCloudSync(true); refreshAccountUi(); renderMenuMeta(); },
+      buyUpgrade(id) { buyUpgrade(id); },
+      renderPlanets() { renderPlanetScreen(); },
+      renderRanked() { renderRankedScreen(); },
+      findDuel() { return findRankedFight(); },
+      forceDuelResult(won) { if (game.duel && !game.duel.ended) finishDuel(!!won, 'debug'); },
+      hurtDuelOpponent(amount) { if (game.duel) damageDuelOpponent(amount, false, 0, 0); },
+      setDuelTime(t) { if (game.duel) game.duel.timeLeft = Math.max(0, Number(t) || 0); },
+      skipIntro() { if (game.duel) game.duel.intro = 0; },
+      finishPlanet(win) { finishPlanetLevel(!!win); },
+      setCampaign(raw) { campaign = sanitizeCampaign(raw); saveCampaignLocal(); refreshAccountUi(); renderMenuMeta(); },
+      syncNow() { return syncCloudNow(); },
+      boardRows(sort) { return getBoardRows(sort || 'power'); },
       trackMission, trackDaily: progressDaily, forceBoss(type, x, y) {
         if (game.state !== 'playing') return null;
         const e = spawnEnemy(type || 'boss', x === undefined ? clamp(player.x + 280, 160, WORLD.w - 160) : x, y === undefined ? player.y : y, false, { spawnFx: true });

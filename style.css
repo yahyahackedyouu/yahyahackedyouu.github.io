@@ -4760,3 +4760,1895 @@ body.compact-ui .modal-pause .modal-controls {
   margin-top: 14px;
   padding-top: 12px;
 }
+
+/* ===============================================================
+   Online modes: planets, ranked, leaderboard, accounts, results
+   =============================================================== */
+
+.opt-static {
+  cursor: default;
+}
+
+.opt-static-tag {
+  flex: none;
+  padding: 5px 8px;
+  border: 1px solid rgba(255, 77, 109, 0.35);
+  background: rgba(255, 77, 109, 0.1);
+  color: #ff9aae;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+/* Menu account bar and mode cards */
+
+.account-bar {
+  position: absolute;
+  top: 18px;
+  right: clamp(18px, 4vw, 54px);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 7px 6px 11px;
+  border: 1px solid rgba(126, 170, 255, 0.18);
+  background: rgba(7, 14, 30, 0.68);
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  backdrop-filter: blur(8px);
+}
+
+.account-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #7d92b8;
+}
+
+.account-dot.online {
+  background: #8cff6b;
+  box-shadow: 0 0 10px #8cff6b;
+}
+
+.account-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.15;
+}
+
+.account-kicker {
+  color: #7f97bf;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  letter-spacing: 0.14em;
+}
+
+.account-info strong {
+  color: #eef6ff;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.account-bar .btn-compact {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 10.5px;
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+}
+
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 680px;
+  margin-top: 16px;
+}
+
+.mode-card {
+  --mode-color: var(--cyan);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-height: 90px;
+  padding: 10px 10px 9px;
+  border: 1px solid rgba(132, 174, 255, 0.18);
+  background: linear-gradient(160deg, rgba(14, 27, 52, 0.84), rgba(6, 12, 26, 0.8));
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  color: #eaf4ff;
+  text-align: left;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.mode-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 48%;
+  height: 2px;
+  background: linear-gradient(90deg, var(--mode-color), transparent);
+}
+
+.mode-card:hover {
+  border-color: var(--mode-color);
+  background: linear-gradient(160deg, rgba(20, 38, 70, 0.95), rgba(8, 15, 32, 0.95));
+  box-shadow: 0 14px 30px -20px var(--mode-color);
+  transform: translateY(-2px);
+}
+
+.mode-card:hover .mode-cta {
+  letter-spacing: 0.18em;
+}
+
+.mode-card.mode-planets {
+  border-color: rgba(255, 176, 61, 0.36);
+}
+
+.mode-tag {
+  color: var(--mode-color);
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.14em;
+}
+
+.mode-card strong {
+  color: #f3faff;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  line-height: 1.05;
+}
+
+.mode-desc {
+  color: #8fa6cc;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 1.35;
+}
+
+.mode-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: auto;
+  color: var(--mode-color);
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  letter-spacing: 0.12em;
+  transition: letter-spacing 0.16s ease;
+}
+
+.mode-cta::after {
+  content: '>';
+}
+
+.menu-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.menu-secondary .btn-compact {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 11px;
+}
+
+.menu-secondary .menu-best {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.menu-secondary .menu-best strong {
+  font-size: 12px;
+}
+
+/* Shared layout for Planets and Ranked lobby */
+
+.overlay-planets,
+.overlay-ranked {
+  z-index: 33;
+  padding: clamp(12px, 2.4vh, 24px) clamp(12px, 3vw, 30px) 28px;
+  background:
+    radial-gradient(ellipse 58% 48% at 12% 8%, rgba(24, 56, 110, 0.5), transparent 62%),
+    radial-gradient(ellipse 48% 50% at 90% 82%, rgba(86, 38, 128, 0.26), transparent 62%),
+    linear-gradient(160deg, #040913 0%, #050c1a 55%, #04070f 100%);
+}
+
+.overlay-ranked {
+  background:
+    radial-gradient(ellipse 56% 50% at 86% 8%, rgba(112, 28, 54, 0.36), transparent 62%),
+    radial-gradient(ellipse 48% 50% at 10% 84%, rgba(20, 52, 104, 0.42), transparent 62%),
+    linear-gradient(160deg, #050811 0%, #0a0b18 55%, #04070f 100%);
+}
+
+.planets-shell {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.planets-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-bottom: 14px;
+}
+
+.planets-top > .btn-quiet {
+  min-height: 34px;
+  padding: 0 8px 0 0;
+  font-size: 10.5px;
+  flex: none;
+}
+
+.planets-title {
+  flex: 1;
+  min-width: 170px;
+}
+
+.planets-title .eyebrow {
+  margin-bottom: 5px;
+}
+
+.planets-title .options-title {
+  font-size: clamp(26px, 3vw, 38px);
+  text-shadow: 3px 3px 0 rgba(255, 77, 109, 0.62), 0 0 26px rgba(61, 245, 255, 0.2);
+}
+
+.planets-wallet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wallet-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 5px 11px 6px;
+  border: 1px solid rgba(255, 200, 61, 0.24);
+  background: rgba(30, 24, 8, 0.46);
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+  line-height: 1.05;
+}
+
+.wallet-box span {
+  color: #b99b55;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  letter-spacing: 0.16em;
+}
+
+.wallet-box strong {
+  color: var(--amber);
+  font-family: var(--font-mono);
+  font-size: 16px;
+}
+
+.planets-wallet .btn-compact {
+  min-height: 42px;
+  padding: 0 13px;
+  font-size: 10.5px;
+}
+
+.planets-layout,
+.ranked-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.85fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.planet-board,
+.ship-bay,
+.ranked-card,
+.ranked-board {
+  border: 1px solid rgba(126, 170, 255, 0.16);
+  background: linear-gradient(160deg, rgba(11, 22, 44, 0.84), rgba(5, 11, 24, 0.86));
+  backdrop-filter: blur(8px);
+}
+
+.planet-board,
+.ship-bay,
+.ranked-card,
+.ranked-board {
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 0 100%);
+}
+
+.planet-board {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+
+.planet-orbs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.planet-orb {
+  --p-color: var(--cyan);
+  --p-glow: #b6fbff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 9px 4px 8px;
+  border: 1px solid rgba(126, 170, 255, 0.12);
+  background: rgba(7, 14, 30, 0.55);
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  text-align: center;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+.planet-orb:hover {
+  border-color: var(--p-color);
+  transform: translateY(-2px);
+}
+
+.planet-orb.selected {
+  border-color: var(--p-color);
+  background: linear-gradient(170deg, rgba(22, 42, 76, 0.92), rgba(7, 14, 30, 0.88));
+  box-shadow: inset 0 -2px 0 var(--p-color);
+}
+
+.planet-orb.locked {
+  opacity: 0.5;
+}
+
+.orb-visual {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, var(--p-glow), var(--p-color) 42%, #0b1020 78%);
+  box-shadow: 0 0 18px -4px var(--p-color), inset -6px -8px 12px rgba(0, 0, 0, 0.45);
+}
+
+.orb-visual::after {
+  content: '';
+  position: absolute;
+  inset: -5px -9px;
+  border: 1px solid rgba(170, 208, 255, 0.28);
+  border-radius: 50%;
+  transform: rotate(-22deg);
+}
+
+.orb-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.orb-copy small {
+  color: #7189b1;
+  font-family: var(--font-mono);
+  font-size: 6.5px;
+  letter-spacing: 0.12em;
+}
+
+.orb-copy strong {
+  overflow: hidden;
+  color: #f0f8ff;
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orb-copy em {
+  color: #91a8ce;
+  font-family: var(--font-mono);
+  font-size: 6.5px;
+  font-style: normal;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.planet-orb.selected .orb-copy em {
+  color: var(--p-color);
+}
+
+.planet-hero {
+  --p-color: var(--cyan);
+  --p-glow: #b6fbff;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid rgba(126, 170, 255, 0.12);
+  background: linear-gradient(120deg, rgba(16, 30, 58, 0.72), rgba(7, 13, 28, 0.5));
+}
+
+.planet-hero-orb {
+  position: relative;
+  flex: none;
+  width: 86px;
+  height: 86px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 33% 28%, var(--p-glow), var(--p-color) 44%, #0a0e1e 80%);
+  box-shadow: 0 0 34px -8px var(--p-color), inset -12px -14px 22px rgba(0, 0, 0, 0.5);
+}
+
+.planet-hero-orb::after {
+  content: '';
+  position: absolute;
+  inset: -7px -16px;
+  border: 2px solid rgba(180, 215, 255, 0.2);
+  border-radius: 50%;
+  transform: rotate(-20deg);
+}
+
+.planet-hero-copy {
+  min-width: 0;
+}
+
+.planet-hero-copy h3 {
+  margin: 4px 0 1px;
+  color: #f4faff;
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2.4vw, 30px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+}
+
+.planet-sub {
+  margin: 0;
+  color: var(--p-color);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.planet-desc {
+  max-width: 560px;
+  margin: 6px 0 8px;
+  color: #94a9cc;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.planet-boss-tag {
+  display: inline-block;
+  padding: 3px 7px;
+  border: 1px solid rgba(255, 77, 109, 0.32);
+  background: rgba(255, 77, 109, 0.1);
+  color: #ff9aae;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  letter-spacing: 0.1em;
+}
+
+.planet-levels {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.planet-level {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-height: 86px;
+  padding: 9px 4px 8px;
+  border: 1px solid rgba(126, 170, 255, 0.14);
+  background: rgba(6, 12, 26, 0.6);
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+  color: #cbdbf5;
+  transition: border-color 0.15s ease, transform 0.15s ease, background 0.15s ease;
+}
+
+.planet-level:not(:disabled):hover {
+  border-color: rgba(61, 245, 255, 0.5);
+  transform: translateY(-2px);
+}
+
+.planet-level.selected {
+  border-color: var(--cyan);
+  background: linear-gradient(170deg, rgba(18, 48, 78, 0.9), rgba(7, 16, 34, 0.9));
+  box-shadow: inset 0 -2px 0 var(--cyan);
+}
+
+.planet-level:disabled {
+  cursor: default;
+}
+
+.planet-level.locked {
+  opacity: 0.4;
+}
+
+.level-node {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1.5px solid rgba(126, 170, 255, 0.28);
+  border-radius: 50%;
+  background: rgba(8, 16, 34, 0.8);
+  color: #dce9ff;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.planet-level.cleared .level-node {
+  border-color: transparent;
+  background: linear-gradient(135deg, #8cff6b, #3df5ff);
+  color: #04121a;
+}
+
+.planet-level.next .level-node {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 3px rgba(255, 209, 102, 0.16), 0 0 18px -4px var(--amber);
+  color: #ffe9a8;
+}
+
+.planet-level.boss .level-node {
+  border-color: rgba(255, 77, 109, 0.65);
+  background: rgba(255, 77, 109, 0.12);
+  color: #ffb3c1;
+}
+
+.planet-level.boss.cleared .level-node {
+  border-color: transparent;
+  background: linear-gradient(135deg, #ffd166, #ff7b8f);
+  color: #22070d;
+}
+
+.level-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  line-height: 1.15;
+}
+
+.level-copy strong {
+  color: #eef6ff;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.level-copy small {
+  color: #839bc4;
+  font-family: var(--font-mono);
+  font-size: 6.5px;
+  letter-spacing: 0.08em;
+}
+
+.planet-level.next .level-copy small {
+  color: var(--amber);
+}
+
+.planet-launch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.planet-launch-row .btn {
+  min-height: 50px;
+  padding: 0 24px;
+  font-size: 14px;
+}
+
+.planet-hint {
+  flex: 1;
+  min-width: 190px;
+  margin: 0;
+  color: #8299c0;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  line-height: 1.55;
+}
+
+.ship-bay {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.ship-bay-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ship-bay-head h3 {
+  margin: 4px 0 0;
+  color: #f3f9ff;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+}
+
+.power-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 6px 9px 7px;
+  border: 1px solid rgba(61, 245, 255, 0.28);
+  background: rgba(61, 245, 255, 0.08);
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+  line-height: 1.05;
+}
+
+.power-box span {
+  color: #7fb2c9;
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.14em;
+}
+
+.power-box strong {
+  color: var(--cyan);
+  font-family: var(--font-mono);
+  font-size: 19px;
+}
+
+.ship-stats,
+.ranked-ship-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid rgba(126, 170, 255, 0.12);
+  background: rgba(126, 170, 255, 0.12);
+}
+
+.ship-stats span,
+.ranked-ship-stats span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 2px;
+  background: rgba(7, 13, 28, 0.92);
+}
+
+.ship-stats small,
+.ranked-ship-stats small {
+  color: #7f97bf;
+  font-family: var(--font-mono);
+  font-size: 6.5px;
+  letter-spacing: 0.06em;
+}
+
+.ship-stats b,
+.ranked-ship-stats b {
+  color: #eef6ff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.ship-upgrade-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ship-upgrade {
+  --u-color: var(--cyan);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  align-items: center;
+  padding: 7px 8px 7px 10px;
+  border-left: 2px solid var(--u-color);
+  background: rgba(7, 14, 30, 0.58);
+}
+
+.su-head {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  grid-column: 1;
+}
+
+.su-name {
+  color: #edf6ff;
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.su-level {
+  color: var(--u-color);
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  letter-spacing: 0.06em;
+}
+
+.su-desc {
+  grid-column: 1;
+  margin: 0;
+  color: #839bc4;
+  font-size: 9.5px;
+  line-height: 1.35;
+}
+
+.su-bar {
+  display: block;
+  grid-column: 1;
+  height: 3px;
+  margin-top: 3px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.su-bar b {
+  display: block;
+  height: 100%;
+  background: var(--u-color);
+}
+
+.ship-upgrade .su-buy {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  align-self: center;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+}
+
+.ship-upgrade .su-buy:disabled {
+  opacity: 0.4;
+  cursor: default;
+  transform: none;
+}
+
+.ship-upgrade.maxed .su-buy {
+  border-color: rgba(140, 255, 107, 0.35);
+  color: #a9ff95;
+  opacity: 0.82;
+}
+
+/* Ranked lobby */
+
+.ranked-card {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 16px;
+}
+
+.ranked-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.rating-badge {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 122px;
+  padding: 10px 12px 9px;
+  border: 1px solid rgba(255, 77, 109, 0.32);
+  background: linear-gradient(160deg, rgba(72, 16, 34, 0.72), rgba(14, 8, 20, 0.82));
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+
+.rating-badge span {
+  color: #ff9fb1;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  letter-spacing: 0.16em;
+}
+
+.rating-badge strong {
+  color: #fff2f5;
+  font-family: var(--font-mono);
+  font-size: 30px;
+  line-height: 1.05;
+}
+
+.rating-badge small {
+  color: #c2a5ad;
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.ranked-copy h3 {
+  margin: 0 0 5px;
+  color: #ffe4ea;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.ranked-copy p {
+  max-width: 530px;
+  margin: 0;
+  color: #93a9cc;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.stake-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.stake-picker .picker-label {
+  margin-bottom: 0;
+}
+
+.stake-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stake-btn {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
+  padding: 9px 8px;
+  border: 1px solid rgba(126, 170, 255, 0.16);
+  background: rgba(7, 14, 30, 0.6);
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  color: #dfeaff;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+.stake-btn strong {
+  font-family: var(--font-mono);
+  font-size: 17px;
+}
+
+.stake-btn span {
+  color: #8299c0;
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.12em;
+}
+
+.stake-btn:hover:not(:disabled) {
+  border-color: rgba(255, 200, 61, 0.55);
+  transform: translateY(-1px);
+}
+
+.stake-btn.selected {
+  border-color: var(--amber);
+  background: linear-gradient(160deg, rgba(58, 44, 12, 0.8), rgba(12, 16, 30, 0.85));
+  box-shadow: inset 0 -2px 0 var(--amber);
+  color: #fff0c2;
+}
+
+.stake-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.stake-desc {
+  margin: 0;
+  color: #90a7cd;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  line-height: 1.45;
+}
+
+.ranked-ship {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border: 1px solid rgba(126, 170, 255, 0.14);
+  background: rgba(7, 13, 28, 0.55);
+}
+
+.ranked-ship-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.ranked-ship-head strong {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.ranked-ship-head small {
+  margin-left: auto;
+  color: var(--cyan);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
+}
+
+.ranked-ship-note {
+  margin: 0;
+  color: #7f96be;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 1.45;
+}
+
+.ranked-card .btn-primary {
+  align-self: flex-start;
+  min-width: 250px;
+}
+
+.ranked-guest-note {
+  margin: 0;
+  color: #8ea4c9;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  line-height: 1.45;
+}
+
+.ranked-board {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.board-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.board-head h3 {
+  margin: 4px 0 0;
+  color: #f1f8ff;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.board-head .btn-compact {
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid rgba(126, 170, 255, 0.16);
+  clip-path: none;
+  font-size: 9px;
+}
+
+.ranked-mini-board {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid rgba(126, 170, 255, 0.1);
+  background: rgba(126, 170, 255, 0.1);
+}
+
+.mini-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 46px 46px;
+  gap: 6px;
+  align-items: center;
+  padding: 7px 8px;
+  background: rgba(7, 13, 28, 0.92);
+  color: #d8e6fb;
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.mini-row span:nth-child(3),
+.mini-row span:nth-child(4) {
+  text-align: right;
+}
+
+.mini-row span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-head {
+  background: rgba(10, 19, 38, 0.96);
+  color: #7d95bd;
+  font-size: 7px;
+  letter-spacing: 0.1em;
+}
+
+.mini-row.me {
+  background: rgba(21, 52, 72, 0.92);
+  color: #e9fcff;
+}
+
+.mini-row i {
+  margin-left: 3px;
+  padding: 1px 4px;
+  background: rgba(180, 140, 255, 0.18);
+  color: #c9b3ff;
+  font-size: 6.5px;
+  font-style: normal;
+  letter-spacing: 0.06em;
+}
+
+.board-empty {
+  margin: 4px 0 0;
+  color: #8299c0;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 1.4;
+}
+
+/* Leaderboard, account and result dialogs */
+
+.modal-leaderboard {
+  width: min(760px, 100%);
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  padding: clamp(18px, 2.4vw, 26px) clamp(14px, 2.2vw, 26px) 18px;
+  text-align: left;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(61, 245, 255, 0.32) transparent;
+}
+
+.board-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.board-modal-head .eyebrow {
+  justify-content: flex-start;
+  margin-bottom: 6px;
+}
+
+.board-modal-head .options-title {
+  font-size: clamp(24px, 2.8vw, 34px);
+}
+
+.board-tabs,
+.account-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.board-tab,
+.account-tab {
+  flex: 1;
+  padding: 8px 10px;
+  border: 1px solid rgba(126, 170, 255, 0.16);
+  background: rgba(7, 14, 30, 0.6);
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  color: #9db4d9;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.board-tab.selected,
+.account-tab.selected {
+  border-color: var(--cyan);
+  background: rgba(16, 48, 72, 0.8);
+  box-shadow: inset 0 -2px 0 var(--cyan);
+  color: #dffcff;
+}
+
+.leaderboard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 46vh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: 1px solid rgba(126, 170, 255, 0.12);
+  background: rgba(126, 170, 255, 0.1);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(61, 245, 255, 0.32) transparent;
+}
+
+.leader-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 64px 64px 66px;
+  gap: 8px;
+  align-items: center;
+  flex: none;
+  padding: 8px 10px;
+  background: rgba(7, 13, 28, 0.94);
+  color: #d9e7fc;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.leader-row span:nth-child(3),
+.leader-row span:nth-child(4),
+.leader-row span:nth-child(5) {
+  text-align: right;
+}
+
+.leader-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: rgba(10, 19, 38, 0.98);
+  color: #7f97bf;
+  font-size: 7.5px;
+  letter-spacing: 0.1em;
+}
+
+.leader-row.me {
+  background: rgba(19, 50, 72, 0.94);
+  color: #f2fdff;
+}
+
+.leader-rank {
+  color: var(--amber);
+  font-weight: 700;
+}
+
+.leader-name {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.leader-name i,
+.leader-name em {
+  margin-left: 4px;
+  padding: 1px 4px;
+  font-family: var(--font-mono);
+  font-size: 7px;
+  font-style: normal;
+}
+
+.leader-name i {
+  background: rgba(180, 140, 255, 0.16);
+  color: #c9b3ff;
+}
+
+.leader-name em {
+  background: rgba(61, 245, 255, 0.14);
+  color: var(--cyan);
+}
+
+.modal-leaderboard .account-note {
+  margin-top: 10px;
+}
+
+.modal-account {
+  width: min(470px, 100%);
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  padding: clamp(20px, 2.8vw, 28px) clamp(16px, 2.4vw, 26px) 18px;
+  text-align: left;
+}
+
+.modal-account .eyebrow {
+  justify-content: flex-start;
+  margin-bottom: 8px;
+}
+
+.modal-account .options-title {
+  font-size: clamp(26px, 3vw, 34px);
+}
+
+.modal-account > .overlay-sub {
+  justify-content: flex-start;
+  margin: 6px 0 14px;
+  text-align: left;
+}
+
+.account-tab {
+  padding: 9px 8px;
+}
+
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.account-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.account-field > span {
+  color: #8ea6cd;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.account-field input {
+  width: 100%;
+  height: 40px;
+  padding: 0 11px;
+  border: 1px solid rgba(132, 176, 255, 0.22);
+  outline: none;
+  background: rgba(5, 11, 24, 0.86);
+  color: #eef7ff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.account-field input:focus {
+  border-color: rgba(61, 245, 255, 0.65);
+  box-shadow: 0 0 0 2px rgba(61, 245, 255, 0.12);
+}
+
+.account-error {
+  margin: 0;
+  padding: 7px 9px;
+  border-left: 2px solid var(--coral);
+  background: rgba(255, 77, 109, 0.1);
+  color: #ffb3c0;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.account-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.account-actions .btn {
+  flex: 1;
+  min-height: 42px;
+  font-size: 12px;
+}
+
+.account-actions .btn-quiet {
+  flex: 0 0 auto;
+  padding: 0 12px;
+}
+
+.account-signed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.account-hello {
+  margin: 0;
+  color: #cfe2fb;
+  font-size: 13px;
+}
+
+.account-hello strong {
+  color: var(--amber);
+  font-family: var(--font-display);
+  letter-spacing: 0.08em;
+}
+
+.account-sync {
+  margin: 0;
+  color: #8ea6cd;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.account-note {
+  margin: 14px 0 0;
+  padding-top: 11px;
+  border-top: 1px solid rgba(126, 166, 235, 0.12);
+  color: #788fb7;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 1.55;
+}
+
+.modal-account .account-note {
+  margin-top: 14px;
+}
+
+.modal-result {
+  --result-accent: #ff4d6d;
+  width: min(760px, 100%);
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  padding: clamp(20px, 3vw, 32px) clamp(16px, 3vw, 34px) 22px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(61, 245, 255, 0.32) transparent;
+}
+
+.modal-result .eyebrow {
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
+.modal-result .eyebrow-dot {
+  background: var(--result-accent);
+  box-shadow: 0 0 10px var(--result-accent);
+}
+
+.modal-result .gameover-title {
+  color: #fff2f4;
+  font-size: clamp(32px, 4.4vw, 52px);
+  letter-spacing: 0.04em;
+  text-shadow: 4px 4px 0 rgba(255, 77, 109, 0.65), 0 0 30px rgba(255, 77, 109, 0.28);
+}
+
+.modal-result.good .gameover-title {
+  color: #fff7e6;
+  text-shadow: 4px 4px 0 rgba(255, 184, 61, 0.68), 0 0 30px rgba(255, 209, 102, 0.28);
+}
+
+.modal-result .overlay-sub {
+  margin-top: 8px;
+}
+
+.result-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 1px;
+  margin: 16px 0 12px;
+  border: 1px solid rgba(126, 166, 235, 0.14);
+  background: rgba(126, 166, 235, 0.14);
+}
+
+.result-stats:empty {
+  display: none;
+}
+
+.result-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 5px 9px;
+  background: rgba(7, 13, 28, 0.92);
+}
+
+.result-stat span {
+  color: #7f97bf;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  letter-spacing: 0.1em;
+  text-align: center;
+}
+
+.result-stat strong {
+  color: #eef7ff;
+  font-family: var(--font-mono);
+  font-size: clamp(14px, 1.5vw, 18px);
+  font-weight: 700;
+}
+
+.result-stat strong.tone-good {
+  color: #a6ff8e;
+}
+
+.result-stat strong.tone-bad {
+  color: #ff8ea2;
+}
+
+.result-note {
+  margin: 0 0 14px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--result-accent);
+  background: rgba(126, 170, 255, 0.06);
+  color: #a5badd;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  line-height: 1.55;
+  text-align: left;
+}
+
+.result-actions {
+  margin-top: 14px;
+}
+
+.result-actions .btn {
+  flex: 1 1 160px;
+  max-width: 220px;
+  min-height: 46px;
+  font-size: 12.5px;
+}
+
+/* Mode-specific gameplay HUD */
+
+.campaign-panel {
+  position: fixed;
+  top: 84px;
+  left: 14px;
+  z-index: 21;
+  display: none;
+  flex-direction: column;
+  gap: 5px;
+  width: 196px;
+  pointer-events: none;
+}
+
+body[data-mode='planet'] .campaign-panel {
+  display: flex;
+}
+
+body[data-mode='planet'] .mission-panel,
+body[data-mode='ranked'] .mission-panel,
+body[data-mode='planet'] .mission-ticker,
+body[data-mode='ranked'] .mission-ticker,
+body[data-mode='ranked'] .campaign-panel {
+  display: none !important;
+}
+
+body.compact-ui .campaign-panel {
+  display: none !important;
+}
+
+.campaign-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 9px 9px;
+  border-left: 2px solid var(--amber);
+  background: rgba(7, 14, 30, 0.62);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
+  backdrop-filter: blur(5px);
+}
+
+.campaign-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: #839bc4;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+}
+
+.campaign-row b {
+  color: #eaf4ff;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+body[data-mode='ranked'] .score-block,
+body[data-mode='ranked'] .xp-row,
+body[data-mode='ranked'] .combo {
+  display: none !important;
+}
+
+body[data-mode='ranked'] .wave-label {
+  display: none;
+}
+
+body:not(.compact-ui)[data-mode='ranked'] .wave-chip::before {
+  content: 'DUEL';
+  color: #ff9fb1;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.14em;
+}
+
+body.compact-ui[data-mode='ranked'] #hud-wave::before {
+  content: '';
+}
+
+body[data-mode='ranked'] .hud-vitals {
+  padding-bottom: 8px;
+}
+
+body.compact-ui[data-mode='ranked'] .hud-vitals {
+  width: 100%;
+  max-width: 148px;
+}
+
+body[data-mode='ranked'] .touch-controls .stick-zone[data-stick='aim'] {
+  display: none !important;
+}
+
+body[data-mode='ranked'] .touch-controls {
+  justify-content: space-between;
+}
+
+body[data-mode='ranked'] .touch-dash {
+  margin-right: 6px;
+  margin-left: auto;
+}
+
+body.compact-ui[data-state='planets'] .mobile-note,
+body.compact-ui[data-state='ranked'] .mobile-note,
+body.compact-ui[data-state='leaderboard'] .mobile-note,
+body.compact-ui[data-state='account'] .mobile-note,
+body.compact-ui[data-state='result'] .mobile-note {
+  display: none !important;
+}
+
+@media (max-width: 1100px) {
+  .mode-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 520px;
+  }
+
+  .mode-card {
+    min-height: 78px;
+  }
+}
+
+@media (max-width: 900px) {
+  .account-bar {
+    top: 10px;
+    right: 12px;
+    left: 12px;
+    justify-content: flex-start;
+  }
+
+  .account-bar .btn-compact {
+    margin-left: auto;
+  }
+
+  body.compact-ui .menu-shell {
+    padding-top: 58px;
+  }
+
+  .planets-layout,
+  .ranked-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .planet-board,
+  .ship-bay,
+  .ranked-card,
+  .ranked-board {
+    min-width: 0;
+  }
+
+  .planet-orbs {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .ship-bay,
+  .ranked-board {
+    order: 2;
+  }
+}
+
+@media (max-width: 700px) {
+  .mode-grid {
+    gap: 6px;
+    margin-top: 12px;
+  }
+
+  .mode-card {
+    min-height: 74px;
+    padding: 8px 8px 7px;
+  }
+
+  .mode-card strong {
+    font-size: 12px;
+  }
+
+  .mode-desc {
+    font-size: 7.5px;
+  }
+
+  .menu-secondary {
+    margin-top: 8px;
+  }
+
+  .planets-top {
+    gap: 8px 10px;
+    margin-bottom: 10px;
+  }
+
+  .planets-title {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .planets-title .options-title {
+    font-size: 26px;
+  }
+
+  .planets-wallet {
+    margin-left: auto;
+  }
+
+  .wallet-box {
+    padding: 4px 8px 5px;
+  }
+
+  .wallet-box strong {
+    font-size: 14px;
+  }
+
+  .planets-wallet .btn-compact {
+    min-height: 38px;
+    font-size: 9.5px;
+    padding: 0 9px;
+  }
+
+  .planet-board,
+  .ship-bay,
+  .ranked-card,
+  .ranked-board {
+    padding: 10px;
+  }
+
+  .planet-orbs {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(61, 245, 255, 0.3) transparent;
+  }
+
+  .planet-orb {
+    flex: 1 0 84px;
+    padding: 7px 5px 6px;
+  }
+
+  .orb-visual {
+    width: 30px;
+    height: 30px;
+  }
+
+  .orb-copy strong {
+    font-size: 9px;
+  }
+
+  .planet-hero {
+    gap: 11px;
+    padding: 10px;
+  }
+
+  .planet-hero-orb {
+    width: 58px;
+    height: 58px;
+  }
+
+  .planet-hero-copy h3 {
+    font-size: 22px;
+  }
+
+  .planet-desc {
+    font-size: 11px;
+    line-height: 1.45;
+  }
+
+  .planet-levels {
+    gap: 5px;
+  }
+
+  .planet-level {
+    min-height: 78px;
+    padding: 7px 2px 6px;
+  }
+
+  .level-node {
+    width: 30px;
+    height: 30px;
+    font-size: 12px;
+  }
+
+  .level-copy strong {
+    font-size: 9px;
+  }
+
+  .planet-launch-row .btn {
+    width: 100%;
+    min-height: 46px;
+    font-size: 13px;
+  }
+
+  .planet-hint {
+    font-size: 8px;
+    min-width: 0;
+  }
+
+  .ship-bay-head h3 {
+    font-size: 19px;
+  }
+
+  .su-desc {
+    font-size: 9px;
+  }
+
+  .ship-upgrade .su-buy {
+    min-height: 30px;
+    padding: 0 7px;
+    font-size: 8px;
+  }
+
+  .ranked-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 9px;
+  }
+
+  .rating-badge {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 7px;
+    min-width: 0;
+    padding: 7px 10px;
+  }
+
+  .rating-badge strong {
+    font-size: 24px;
+  }
+
+  .ranked-copy h3 {
+    font-size: 18px;
+  }
+
+  .ranked-copy p {
+    font-size: 11px;
+  }
+
+  .ranked-card .btn-primary {
+    width: 100%;
+    min-width: 0;
+    min-height: 46px;
+    font-size: 13px;
+  }
+
+  .ranked-ship-stats span,
+  .ship-stats span {
+    padding: 5px 1px;
+  }
+
+  .ship-stats small,
+  .ranked-ship-stats small {
+    font-size: 6px;
+  }
+
+  .ship-stats b,
+  .ranked-ship-stats b {
+    font-size: 10px;
+  }
+
+  .modal-leaderboard,
+  .modal-account,
+  .modal-result {
+    padding: 18px 13px 16px;
+    max-height: calc(100dvh - 20px);
+  }
+
+  .leader-row {
+    grid-template-columns: 24px minmax(0, 1fr) 46px 46px 50px;
+    gap: 5px;
+    padding: 7px 6px;
+    font-size: 8.5px;
+  }
+
+  .leader-head {
+    font-size: 6.5px;
+  }
+
+  .leader-name {
+    font-size: 10.5px;
+  }
+
+  .leaderboard-list {
+    max-height: 42vh;
+  }
+
+  .result-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 12px 0 10px;
+  }
+
+  .result-actions .btn {
+    flex: 1 1 100%;
+    max-width: none;
+    min-height: 42px;
+  }
+
+  .account-actions .btn {
+    min-height: 40px;
+  }
+
+  .account-field input {
+    height: 38px;
+    font-size: 10.5px;
+  }
+}
+
+@media (max-height: 800px) and (min-width: 901px) {
+  .menu-shell {
+    padding-top: 20px;
+    padding-bottom: 10px;
+  }
+
+  .logo-main {
+    font-size: clamp(70px, 8vw, 118px);
+  }
+
+  .logo-top {
+    font-size: clamp(24px, 3vw, 42px);
+  }
+
+  .menu-tagline {
+    margin-top: 12px;
+    font-size: 19px;
+  }
+
+  .menu-desc {
+    margin-top: 7px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .mode-grid {
+    margin-top: 10px;
+  }
+
+  .mode-card {
+    min-height: 80px;
+    padding: 8px 9px;
+  }
+
+  .menu-secondary {
+    margin-top: 7px;
+  }
+
+  .frame-picker {
+    margin-top: 10px;
+  }
+
+  .daily-card {
+    margin-top: 8px;
+    padding: 8px 10px 9px;
+  }
+
+  .controls-strip {
+    margin-top: 10px;
+    padding-top: 10px;
+  }
+}

@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#050812">
-  <meta name="description" content="NEON PURGE is a fast top-down 2D arena shooter with desktop and phone controls, giant bosses, rotating contracts and endless waves. Free in your browser.">
-  <meta property="og:title" content="NEON PURGE | 2D Arena Shooter">
-  <meta property="og:description" content="Outrun the swarm, topple giant bosses, complete contracts and stack augments. Free to play on desktop and phone. No install needed.">
+  <meta name="description" content="NEON PURGE is a fast top-down arena shooter with a five planet campaign, ship upgrades, ranked duels against other pilots and an online leaderboard. Free on desktop and phone.">
+  <meta property="og:title" content="NEON PURGE | Planets, Ranked Duels and Endless">
+  <meta property="og:description" content="Upgrade your ship across five planets, duel other pilots in Ranked, and climb the online leaderboard. Free to play on desktop and phone.">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary">
   <title>NEON PURGE | 2D Arena Shooter</title>
@@ -91,6 +91,16 @@
       <div id="mission-list" class="mission-list"></div>
     </aside>
 
+    <aside id="campaign-panel" class="campaign-panel" aria-label="Planet mission">
+      <div class="mission-head"><span id="campaign-panel-planet">KELVAR-9</span><b id="campaign-panel-level">LEVEL 1</b></div>
+      <div class="campaign-panel-body">
+        <div class="campaign-row"><span>WAVE</span><b id="campaign-panel-wave">1 / 3</b></div>
+        <div class="campaign-row"><span>CREDITS RUN</span><b id="campaign-panel-earned">0</b></div>
+        <div class="campaign-row"><span>BANK</span><b id="campaign-panel-bank">0</b></div>
+        <i class="mission-bar"><b id="campaign-panel-fill"></b></i>
+      </div>
+    </aside>
+
     <div id="mission-ticker" class="mission-ticker" aria-label="Active contract">
       <span class="ticker-tag" id="ticker-tag">CONTRACT</span>
       <div class="ticker-body">
@@ -100,7 +110,7 @@
     </div>
 
     <div class="hud-bottom">
-      <div class="controls-hint" aria-label="Controls reminder">
+      <div class="controls-hint" id="hud-controls-hint" aria-label="Controls reminder">
         <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE</span>
         <span><kbd>MOUSE</kbd> AIM / FIRE</span>
         <span><kbd>SPACE</kbd> DASH</span>
@@ -152,6 +162,14 @@
 
   <!-- ───────────────────────────── MAIN MENU ───────────────────────────── -->
   <section id="screen-menu" class="overlay overlay-menu" aria-labelledby="menu-title">
+    <div class="account-bar">
+      <span class="account-dot" id="account-dot"></span>
+      <div class="account-info">
+        <span class="account-kicker" id="account-kicker">GUEST PILOT</span>
+        <strong id="account-name">Local save</strong>
+      </div>
+      <button id="btn-account" class="btn btn-ghost btn-compact" type="button"><span>SIGN IN</span></button>
+    </div>
     <div class="menu-shell">
       <div class="menu-main">
         <p class="eyebrow menu-eyebrow"><span class="eyebrow-dot"></span>ARENA DEFENSE PROTOCOL <span class="eyebrow-id">// GRID-07</span></p>
@@ -160,18 +178,41 @@
           <span class="logo-main" data-text="//PURGE"><span class="logo-slash">//</span>PURGE</span>
         </h1>
         <p class="menu-tagline">The grid is overrun. <strong>Light it up.</strong></p>
-        <p class="menu-desc">A fast top-down arena shooter. Outrun the swarm, shred everything that moves, and chain kills into a score worth bragging about. Every wave makes you deadlier. Stay alive long enough to choose.</p>
+        <p class="menu-desc">Fly the planet campaign, upgrade your ship, and duel other pilots' saved ships in Ranked. Or jump into Endless and chase the best score.</p>
 
-        <div class="menu-actions">
-          <button id="btn-start" class="btn btn-primary btn-lg" type="button">
-            <span>START RUN</span>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13"/><path d="m13 6 6 6-6 6"/></svg>
+        <div class="mode-grid" aria-label="Game modes">
+          <button id="btn-mode-planets" class="mode-card mode-planets" type="button" style="--mode-color:#ffb03d">
+            <span class="mode-tag">CAMPAIGN</span>
+            <strong>PLANETS</strong>
+            <span class="mode-desc" id="mode-planets-sub">KELVAR-9 · Level 1</span>
+            <span class="mode-cta">DEPLOY</span>
           </button>
+          <button id="btn-mode-ranked" class="mode-card mode-ranked" type="button" style="--mode-color:#ff4d6d">
+            <span class="mode-tag">ASYNC PVP</span>
+            <strong>RANKED DUEL</strong>
+            <span class="mode-desc" id="mode-ranked-sub">Rating 1000 · Stake 50</span>
+            <span class="mode-cta">ENTER ARENA</span>
+          </button>
+          <button id="btn-mode-endless" class="mode-card mode-endless" type="button" style="--mode-color:#3df5ff">
+            <span class="mode-tag">CLASSIC</span>
+            <strong>ENDLESS</strong>
+            <span class="mode-desc" id="mode-endless-sub">Best 0000000</span>
+            <span class="mode-cta">START RUN</span>
+          </button>
+          <button id="btn-leaderboard-menu" class="mode-card mode-board" type="button" style="--mode-color:#b48cff">
+            <span class="mode-tag">RANKS</span>
+            <strong>LEADERBOARD</strong>
+            <span class="mode-desc">Most powerful pilots</span>
+            <span class="mode-cta">VIEW RANKS</span>
+          </button>
+        </div>
+
+        <div class="menu-secondary">
           <button id="btn-options-menu" class="btn btn-ghost btn-compact" type="button">
             <span>OPTIONS</span>
           </button>
           <div class="menu-best">
-            <span>PERSONAL BEST</span>
+            <span>ENDLESS BEST</span>
             <strong id="menu-best">0000000</strong>
           </div>
         </div>
@@ -266,34 +307,34 @@
             <div class="brief-item">
               <span class="brief-num">01</span>
               <div>
-                <strong>HOLD THE ARENA</strong>
-                <p>Endless waves close in from every angle. Every fifth wave wakes an Overseer.</p>
+                <strong>CONQUER PLANETS</strong>
+                <p>Five levels per planet. Farm credits, upgrade your ship, then beat the boss on level five.</p>
               </div>
             </div>
             <div class="brief-item">
               <span class="brief-num">02</span>
               <div>
-                <strong>HARVEST CORES</strong>
-                <p>Fallen hostiles drop XP shards. Vacuum them up, level mid-fight, and keep moving.</p>
+                <strong>RANKED DUELS</strong>
+                <p>Stake credits and fight other pilots' saved ships. Aim is automatic in Ranked, so movement wins.</p>
               </div>
             </div>
             <div class="brief-item">
               <span class="brief-num">03</span>
               <div>
-                <strong>STACK AUGMENTS</strong>
-                <p>Every level offers three upgrades. Chain kills and finish contracts for score and overdrive.</p>
+                <strong>ENDLESS SURVIVAL</strong>
+                <p>Classic waves, contracts and augments. No upgrades carried in. Just you and the personal best.</p>
               </div>
             </div>
           </div>
           <div class="brief-foot">
-            <span>LOADOUT</span>
-            <span>ADAPTIVE <b>//</b> 12 AUGMENTS</span>
+            <span>FLEET</span>
+            <span>5 PLANETS <b>//</b> 6 SHIP SYSTEMS</span>
           </div>
         </div>
       </aside>
     </div>
     <footer class="menu-footer">
-      <span>BUILD 3.0.0 <b>//</b> DESKTOP + MOBILE</span>
+      <span>BUILD 4.0.0 <b>//</b> DESKTOP + MOBILE + ONLINE</span>
       <span class="footer-mid">NO EXTRACTION. NO MERCY.</span>
       <span>KEYBOARD + MOUSE / TOUCH STICKS <b>//</b> HEADPHONES RECOMMENDED</span>
     </footer>
@@ -326,10 +367,10 @@
         <button id="btn-quit" class="btn btn-quiet" type="button">QUIT TO MENU</button>
       </div>
       <div class="pause-contracts" id="pause-contracts">
-        <div class="pause-contracts-head"><span>CONTRACTS</span><b id="pause-contracts-count">0 DONE</b></div>
+        <div class="pause-contracts-head"><span id="pause-info-title">CONTRACTS</span><b id="pause-contracts-count">0 DONE</b></div>
         <div class="pause-contracts-list" id="pause-contracts-list"></div>
       </div>
-      <div class="modal-controls">
+      <div class="modal-controls" id="pause-controls">
         <span class="desktop-only"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
         <span class="desktop-only"><kbd>MOUSE</kbd> Aim + fire</span>
         <span class="desktop-only"><kbd>SPACE</kbd> Phase dash</span>
@@ -394,7 +435,7 @@
         </label>
 
         <label class="opt-row" for="opt-difficulty">
-          <span class="opt-copy"><strong>Difficulty</strong><small id="opt-difficulty-desc">Standard NEON PURGE experience.</small></span>
+          <span class="opt-copy"><strong>Endless difficulty</strong><small id="opt-difficulty-desc">Standard Endless experience.</small></span>
           <select id="opt-difficulty">
             <option value="recruit">Recruit</option>
             <option value="pilot">Pilot</option>
@@ -402,14 +443,10 @@
           </select>
         </label>
 
-        <label class="opt-row" for="opt-assist">
-          <span class="opt-copy"><strong>Aim assist</strong><small>Auto-targets and fires when no stick is held.</small></span>
-          <select id="opt-assist">
-            <option value="auto">Auto (touch)</option>
-            <option value="always">Always on</option>
-            <option value="off">Off</option>
-          </select>
-        </label>
+        <div class="opt-row opt-static">
+          <span class="opt-copy"><strong>Aim</strong><small>Manual aim in Planets and Endless. Auto-aim is on only in Ranked duels.</small></span>
+          <span class="opt-static-tag">RANKED ONLY</span>
+        </div>
 
         <label class="opt-row" for="opt-sticksize">
           <span class="opt-copy"><strong>Stick size</strong><small>On-screen joystick scale.</small></span>
@@ -455,6 +492,167 @@
     </div>
   </section>
 
+  <!-- ─────────────────────────── ACCOUNT ─────────────────────────── -->
+  <section id="screen-account" class="overlay overlay-modal overlay-options" role="dialog" aria-modal="true" hidden aria-labelledby="account-title">
+    <div class="modal-card modal-account">
+      <p class="eyebrow"><span class="eyebrow-dot"></span>PILOT LINK <span class="eyebrow-id">// CLOUD SAVE</span></p>
+      <h2 id="account-title" class="overlay-title options-title">PILOT ACCOUNT</h2>
+      <p id="account-sub" class="overlay-sub">Create an account to save your ship, credits and rank online.</p>
+
+      <div id="account-forms">
+        <div class="account-tabs" role="tablist" aria-label="Account action">
+          <button id="tab-signin" class="account-tab selected" type="button" role="tab" aria-selected="true">SIGN IN</button>
+          <button id="tab-signup" class="account-tab" type="button" role="tab" aria-selected="false">CREATE ACCOUNT</button>
+        </div>
+        <form id="account-form" class="account-form" novalidate>
+          <label class="account-field" id="field-pilot" hidden>
+            <span>Pilot name</span>
+            <input id="acc-name" type="text" maxlength="18" autocomplete="nickname" placeholder="2 to 18 characters">
+          </label>
+          <label class="account-field">
+            <span>Email</span>
+            <input id="acc-email" type="email" autocomplete="email" placeholder="pilot@example.com" required>
+          </label>
+          <label class="account-field">
+            <span>Password</span>
+            <input id="acc-password" type="password" autocomplete="current-password" placeholder="At least 6 characters" required minlength="6">
+          </label>
+          <p id="account-error" class="account-error" role="alert" hidden></p>
+          <div class="account-actions">
+            <button id="btn-account-submit" class="btn btn-primary" type="submit"><span>SIGN IN</span></button>
+            <button id="btn-account-close" class="btn btn-quiet" type="button">BACK</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="account-signed" class="account-signed" hidden>
+        <p class="account-hello">Signed in as <strong id="account-pilot">Pilot</strong></p>
+        <p id="account-sync-note" class="account-sync">Cloud save is synced.</p>
+        <div class="account-actions">
+          <button id="btn-account-signout" class="btn btn-ghost" type="button">SIGN OUT</button>
+          <button id="btn-account-done" class="btn btn-primary" type="button">DONE</button>
+        </div>
+      </div>
+
+      <p class="account-note">Guests save on this device only. Creating an account uploads your credits and ship upgrades, keeps your progress synced, and puts you on the leaderboard. Passwords and saves are handled securely by Supabase over HTTPS.</p>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────── PLANETS ─────────────────────────── -->
+  <section id="screen-planets" class="overlay overlay-planets" role="dialog" aria-modal="true" hidden aria-labelledby="planets-title">
+    <div class="planets-shell">
+      <header class="planets-top">
+        <button id="btn-planets-back" class="btn btn-quiet btn-compact" type="button">BACK TO MENU</button>
+        <div class="planets-title">
+          <p class="eyebrow"><span class="eyebrow-dot"></span>CAMPAIGN <span class="eyebrow-id">// PLANET MAP</span></p>
+          <h2 id="planets-title" class="overlay-title options-title">PLANETS</h2>
+        </div>
+        <div class="planets-wallet">
+          <div class="wallet-box"><span>CREDITS</span><strong id="planets-credits">0</strong></div>
+          <button id="btn-planets-account" class="btn btn-ghost btn-compact" type="button"><span>SIGN IN</span></button>
+        </div>
+      </header>
+      <div class="planets-layout">
+        <section class="planet-board" aria-label="Planet levels">
+          <div id="planet-orbs" class="planet-orbs"></div>
+          <div id="planet-info" class="planet-info"></div>
+          <div id="planet-levels" class="planet-levels"></div>
+          <div class="planet-launch-row">
+            <button id="btn-planet-launch" class="btn btn-primary btn-lg" type="button"><span>LAUNCH LEVEL</span></button>
+            <p id="planet-hint" class="planet-hint"></p>
+          </div>
+        </section>
+        <aside class="ship-bay" aria-label="Ship upgrades">
+          <div class="ship-bay-head">
+            <div>
+              <span class="eyebrow">SHIP BAY <span class="eyebrow-id">// PERMANENT</span></span>
+              <h3 id="ship-bay-title">VANGUARD</h3>
+            </div>
+            <div class="power-box"><span>POWER</span><strong id="ship-power">100</strong></div>
+          </div>
+          <div id="ship-stats" class="ship-stats"></div>
+          <div id="ship-upgrade-list" class="ship-upgrade-list"></div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────── RANKED LOBBY ─────────────────────────── -->
+  <section id="screen-ranked" class="overlay overlay-planets overlay-ranked" role="dialog" aria-modal="true" hidden aria-labelledby="ranked-title">
+    <div class="planets-shell">
+      <header class="planets-top">
+        <button id="btn-ranked-back" class="btn btn-quiet btn-compact" type="button">BACK TO MENU</button>
+        <div class="planets-title">
+          <p class="eyebrow"><span class="eyebrow-dot"></span>ASYNC PVP <span class="eyebrow-id">// ARENA</span></p>
+          <h2 id="ranked-title" class="overlay-title options-title">RANKED DUEL</h2>
+        </div>
+        <div class="planets-wallet">
+          <div class="wallet-box"><span>CREDITS</span><strong id="ranked-credits">0</strong></div>
+          <button id="btn-ranked-account" class="btn btn-ghost btn-compact" type="button"><span>SIGN IN</span></button>
+        </div>
+      </header>
+      <div class="ranked-layout">
+        <section class="ranked-card" aria-label="Ranked duel setup">
+          <div class="ranked-head">
+            <div class="rating-badge"><span>RATING</span><strong id="ranked-rating">1000</strong><small id="ranked-record">0 WINS · 0 LOSSES</small></div>
+            <div class="ranked-copy">
+              <h3 id="ranked-rank-title">ARENA ROOKIE</h3>
+              <p>Steer with WASD or the move stick. Your ship locks on and fires on its own. If the other pilot is offline, their saved ship is flown by AI with the same build.</p>
+            </div>
+          </div>
+          <div class="stake-picker">
+            <span class="picker-label">ARENA STAKE</span>
+            <div id="stake-options" class="stake-options" role="radiogroup" aria-label="Duel stake"></div>
+            <p id="stake-desc" class="stake-desc"></p>
+          </div>
+          <div id="ranked-ship" class="ranked-ship"></div>
+          <button id="btn-ranked-fight" class="btn btn-primary btn-lg" type="button"><span>FIND DUEL</span></button>
+          <p id="ranked-guest-note" class="ranked-guest-note"></p>
+        </section>
+        <aside class="ranked-board" aria-label="Ranked leaderboard">
+          <div class="board-head">
+            <div><span class="eyebrow">LEADERBOARD <span class="eyebrow-id">// TOP PILOTS</span></span><h3>MOST POWERFUL</h3></div>
+            <button id="btn-ranked-fullboard" class="btn btn-quiet btn-compact" type="button">FULL BOARD</button>
+          </div>
+          <div id="ranked-mini-board" class="ranked-mini-board"></div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────── LEADERBOARD ─────────────────────────── -->
+  <section id="screen-leaderboard" class="overlay overlay-modal overlay-options" role="dialog" aria-modal="true" hidden aria-labelledby="leaderboard-title">
+    <div class="modal-card modal-leaderboard">
+      <header class="board-modal-head">
+        <div>
+          <p class="eyebrow"><span class="eyebrow-dot"></span>HALL OF PILOTS <span class="eyebrow-id">// ONLINE</span></p>
+          <h2 id="leaderboard-title" class="overlay-title options-title">LEADERBOARD</h2>
+        </div>
+        <button id="btn-leaderboard-close" class="btn btn-quiet btn-compact" type="button">BACK</button>
+      </header>
+      <div class="board-tabs" role="tablist" aria-label="Leaderboard sort">
+        <button class="board-tab selected" type="button" role="tab" data-board="power" aria-selected="true">MOST POWERFUL</button>
+        <button class="board-tab" type="button" role="tab" data-board="rating" aria-selected="false">RANKED RATING</button>
+      </div>
+      <div id="leaderboard-list" class="leaderboard-list" aria-live="polite"></div>
+      <p id="leaderboard-note" class="account-note"></p>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────── RESULT ─────────────────────────── -->
+  <section id="screen-result" class="overlay overlay-modal" role="dialog" aria-modal="true" hidden aria-labelledby="result-title">
+    <div class="modal-card modal-result">
+      <p id="result-kicker" class="eyebrow"><span class="eyebrow-dot"></span>MISSION REPORT</p>
+      <h2 id="result-title" class="overlay-title gameover-title">LEVEL CLEAR</h2>
+      <p id="result-sub" class="overlay-sub"></p>
+      <div id="result-stats" class="result-stats"></div>
+      <p id="result-note" class="result-note" hidden></p>
+      <div id="result-actions" class="modal-actions row result-actions"></div>
+    </div>
+  </section>
+
+  <script src="vendor/supabase.min.js" defer></script>
+  <script src="online.js" defer></script>
   <script src="game.js" defer></script>
 </body>
 </html>

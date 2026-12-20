@@ -1,17 +1,41 @@
 # NEON PURGE
 
-A fast top-down **2D arena shooter** that runs entirely in your browser on desktop and phone. No build step, no dependencies, no installs.
+A fast top-down 2D arena shooter for desktop and phone, with a planet campaign, a ranked duel arena and an online leaderboard. Runs in the browser with no build step.
 
 Play online: **https://yahyahackedyouu.github.io/**
 
-The grid is overrun. Outrun the swarm, shred everything that moves, chain kills for a score multiplier, topple giant bosses, complete contracts, and stack augments between waves. Every fifth wave wakes a colossal boss.
+## Game modes
 
-## Play
+### Planets (campaign)
 
-- **Online:** https://yahyahackedyouu.github.io/
-- **Offline:** open `index.html` in any modern browser and press **START RUN**.
+- Five planets, each with five levels. Levels 1 to 4 are wave clears. Level 5 is a boss fight.
+- Kills and level clears pay credits. Credits are kept even if you fail a level, so you can replay earlier levels to farm them.
+- Spend credits in the Ship Bay on six permanent upgrades: Hull Plating, Plasma Cannon, Rapid Loader, Ion Engine, Phase Coils and Salvage Rig.
+- Enemy health scales with the planet, the level, your ship upgrades and your level inside the run. Enemy attack patterns do not get extra skills, they just take more punishment.
+- Beating a planet boss unlocks the next planet.
+- Aim is fully manual here. There is no aimbot on planets.
 
-On a phone or tablet, NEON PURGE detects touch input automatically and switches to a twin-stick layout with an optional aim-assist/auto-fire mode. On desktop, clicking **START RUN** or the arena focuses the game for keyboard input. Options shows the currently detected control layout. Keyboard handling accepts both physical key positions and printed WASD/arrow keys, so non-QWERTY, virtual, and remote keyboards work too.
+### Ranked Duel (async PvP)
+
+- Fight another pilot's saved ship. If that pilot is offline, an AI flies their ship using their real frame, upgrades and stats.
+- Aim is automatic for both ships in Ranked, and both ships fire on their own. You steer, dodge and Phase Dash.
+- Before a duel you pick an arena stake: 50, 150 or 400 credits.
+- Win: you get your stake back plus the same amount again, and your rating goes up.
+- Lose: your stake stays in the arena and your rating goes down.
+- Offline pilots' credit wallets are never touched while they are away. Only their rating and win/loss record change when their AI ship fights.
+- Matchmaking looks for real pilots near your rating and fills gaps with built-in sparring pilots.
+
+### Endless
+
+The classic mode, unchanged. Survive escalating waves, take contracts on each run, pick augments on level up and chase a personal best. Aim is manual.
+
+## Accounts and cloud saves
+
+- You can play as a guest right away. Guest progress is saved in the browser on that device.
+- Creating an account uploads your credits, upgrades and planet progress, and puts you on the online leaderboard.
+- Accounts use Supabase Auth with email and password. Saves live in a Postgres database that only your signed-in session can change, through database functions. The publishable key in the browser cannot read or write other players' rows directly.
+- Signing out keeps the current progress on the device as guest progress. Signing back in loads your cloud save.
+- Online features need a connection. If the arena is unreachable, guest duels still work against sparring AI and are marked as saved on the device only.
 
 ## Controls
 
@@ -20,56 +44,61 @@ On a phone or tablet, NEON PURGE detects touch input automatically and switches 
 | Input | Action |
 | --- | --- |
 | `W` `A` `S` `D` or arrow keys | Move |
-| Mouse | Aim |
-| Hold left mouse button | Fire |
-| `Space` or `Shift` | Phase Dash (brief invulnerability + burst of speed) |
-| `1` `2` `3` | Pick an augment on level-up |
-| `P` or `Esc` | Pause / resume |
-| `M` | Mute / unmute |
-| `Enter` | Start / retry from menu or game over |
+| Mouse | Aim (Planets and Endless) |
+| Hold left mouse button | Fire (Planets and Endless) |
+| Auto | Aim and fire (Ranked Duel only) |
+| `Space` or `Shift` | Phase Dash |
+| `1` `2` `3` | Pick an augment on level up |
+| `P` or `Esc` | Pause or resume |
+| `M` | Mute or unmute |
+| `Enter` | Start or confirm from menus |
 
-### Touch (phones and tablets)
+### Touch
 
 | Input | Action |
 | --- | --- |
 | Left stick | Move |
-| Right stick | Aim + fire |
+| Right stick | Aim and fire (Planets and Endless) |
 | DASH button | Phase Dash |
-| Pause button (top-right) | Pause, contracts, options, restart or quit |
-| Release sticks | Aim assist auto-targets and fires (can be changed in Options) |
+| Ranked Duel | Left stick moves, DASH button dashes, aim is automatic |
+| Pause button | Pause, contracts, options, restart or quit |
 
-Left-handed players can swap the sticks in Options, and stick size can be set to Compact, Standard or Large.
+Options include control layout, Endless difficulty, stick size, left-handed sticks, screen shake, damage numbers and master volume.
 
 ## What's inside
 
-- **Desktop and mobile detection:** automatic touch layout, twin-stick joysticks, dynamic zoom so phones see enough of the arena, haptic feedback on supported phones, and a manual control-layout override.
-- **Three giant bosses:** the **Overseer** (radial bursts and aimed fans), the **Colossus** (huge armored octagon with multi-ring ground slams), and the **Hive Queen** (rotating spiral bullet streams and swarms). Each has three phases, tier scaling, unique attacks and giant models.
-- **Rotating contracts:** every run issues three missions such as *Exterminator*, *Weak Point*, *Phase Runner*, *Core Harvester*, *Chain Reaction*, *Untouched*, *Giant Breaker* and *Deep Run*. Completing one pays out score, repairs, XP or **Overdrive** and immediately issues a fresh contract. On phones the contract list stays out of your way during play and lives in the pause screen.
-- **Daily Directive:** one shared daily objective per calendar day (kills, score, wave or contracts) with progress saved across runs. Claim it for +1,000 score, a full repair and 8 seconds of Overdrive.
-- **Pilot Frames:** choose Vanguard (balanced, +10% XP), Striker (+15% fire rate, +12% speed, -20 integrity) or Juggernaut (+40 integrity, +18% damage, -8% speed).
-- **Three difficulties:** Recruit, Pilot and Nightmare (tougher, faster, denser waves with a x1.5 score multiplier).
-- **Options panel:** control layout, difficulty, aim assist, stick size, left-handed sticks, screen shake, damage numbers and master volume. Settings save automatically on the device.
-- **12 stackable augments:** fire rate, damage, split shot, piercing, critical hits, movement speed, dash cooldown, magnet, ricochet, max integrity, Adrenaline (low-HP fire rate/speed boost) and Bounty Hunter (score + heal drop chance).
-- **Endless escalating waves:** more enemies, elites, tougher health pools and faster projectiles, with telegraphed spawn markers. Every fifth wave is a giant boss; tiers rotate between the three boss types and keep scaling.
-- **Score chasing and sharing:** kill-chain multiplier, wave-clear bonuses, boss bounties, contract bonuses, Overdrive and a personal best saved locally. The game-over screen can copy a ready-to-send score challenge for your group chat.
-- **Game feel:** particles, additive glows, screen shake, hit-stop, dash ghosts, floating damage numbers, enemy bullet telegraphs and a fully synthesized Web Audio soundtrack and SFX (no audio files needed).
-- **Clean HUD:** compact desktop HUD with a mission tracker, and a stripped-back phone HUD that keeps only health, level, wave, score and pause controls on screen. A small one-line notice handles contract and daily updates on phones.
-- **Camera that follows you:** the camera overscans past the arena walls so the pilot stays clear of the HUD and touch controls, even in the corners and during boss fights.
+- **Planet campaign:** 5 planets times 5 levels, 5 bosses, credits, permanent ship upgrades and scaling enemy health.
+- **Ranked arena:** async duels against saved ships, aimbot steering combat, arena stakes, Elo style rating and a live leaderboard sorted by power or rating.
+- **Accounts:** email and password sign up, guest play, cloud save sync, leaderboard profile and safe sign out.
+- **Endless mode:** rotating contracts, Daily Directive, 12 augments, Overdrive, giant bosses every fifth wave and personal bests.
+- **Bosses:** Overseer, Colossus and Hive Queen with multiple phases and tier scaling.
+- **Mobile and desktop:** automatic touch detection, twin-stick layout, clean phone HUD, responsive camera that follows you into every corner.
+- **Game feel:** particles, glows, screen shake, hit stop, dash ghosts, damage numbers and a synthesized Web Audio soundtrack.
 
 ## Files
 
 ```
-index.html   Markup: canvas, HUD, touch controls, menus, overlays
-style.css    Layout, theming, animations and responsive design
-game.js      Game loop, entities, waves, bosses, contracts, rendering, audio
-README.md    You are here
+index.html              Markup for the game, HUD, overlays and screens
+style.css               Layout, themes, responsive rules and animations
+game.js                 Game loop, modes, bosses, campaign, duel engine, UI logic
+online.js               Supabase auth, cloud save, leaderboard and matchmaking client
+vendor/supabase.min.js  Supabase JS client used by online.js
+README.md               You are here
 ```
 
-Everything is pure HTML, CSS, Canvas 2D and Web Audio. Fonts fall back gracefully to locally available display and monospace fonts, so the game works offline.
+## Online backend
+
+The online layer uses a Supabase project (`neon-purge`). The browser only receives the publishable key. Data access goes through database functions with security definer:
+
+- `check_pilot_name`, `create_profile`, `get_my_profile`, `sync_profile` for accounts and cloud saves.
+- `find_ranked_match` and `finish_ranked_match` for matchmaking, staked rewards and rating changes.
+- `get_leaderboard` for the power and rating boards.
+
+The `profiles` table has row level security enabled and no direct table grants for anon or authenticated roles. Secrets and the database password are never stored in this repository.
+
+Ranked results are reported by the game client after the duel. The database validates the stake, credits, opponent and rating math, but it does not re-simulate the fight. Treat the board as a friendly community ranking, not a tournament anti-cheat system.
 
 ## Updating the live site
-
-The repository is connected to GitHub Pages from the `main` branch. After changing files:
 
 ```powershell
 cd C:\Users\aland\Desktop\agario
@@ -78,4 +107,4 @@ git commit -m "Describe your change"
 git push
 ```
 
-The live URL updates automatically in about 30 to 60 seconds. Use `Ctrl+F5` if the old assets are cached.
+GitHub Pages updates in about 30 to 60 seconds. Use `Ctrl+F5` if old assets are cached.
