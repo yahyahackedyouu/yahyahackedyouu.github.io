@@ -1,8 +1,21 @@
 # NEON PURGE
 
-A fast top-down **2D arena shooter** for desktop and phone with **co-op rooms**, a five-planet campaign, ranked duels, Endless survival and an online leaderboard.
+A fast top-down **2D arena shooter** for desktop and phone with **co-op rooms**, active pilot powers, a 350-kill **Purge Warhead**, an 18-node **Augment Tree**, a five-planet campaign, ranked duels, Endless survival and an online leaderboard — wrapped in the **REDLINE PROTOCOL** neon cyberpunk interface.
 
 The game runs entirely as a static site on **https://yahyahackedyouu.github.io/** — there is no game server to deploy and no server address to enter. Co-op rooms use the existing Supabase project for room matching/signaling and WebRTC data channels for live gameplay.
+
+## Active powers & Purge Warhead
+
+Every pilot has a four-button power loadout (desktop HUD dock or the 2×2 touch power pad). Powers work in Endless, Planets and Co-op; Ranked duels stay dash-only.
+
+| Power | Key | What it does |
+| --- | --- | --- |
+| **Phase Dash** | `Space` / `Shift` | Burst forward and phase briefly through danger. |
+| **Pulse Nova** | `Q` | Radial EMP burst (70 damage, 250 radius, 8s recharge by default): damages and shoves every hostile in range, clears enemy bullets inside the ring. |
+| **Aegis Ward** | `E` | Timed energy shield (4.5s, 14s recharge): absorbs enemy shots and contact damage while active. |
+| **Purge Warhead** | `F` | Arms at **350 kills** (charged as a team in Co-op). Firing it vaporises every hostile and boss on the map, clears bullets and pending spawns, then instantly advances to the next wave — or completes the mission on the final planet wave. |
+
+Co-op powers are fully networked: each friend's inputs are sent over their WebRTC data channel, the host `CoopSim` executes the ability authoritatively, and snapshots replicate cooldowns, shields and shared Purge charge back to every pilot. Pulse Nova, Aegis Ward and Purge events play their burst, shield and blast effects for the whole room. Upgrade augments can amplify every power, and Fission Core makes every kill charge the Purge Warhead faster.
 
 ## Co-op Rooms (host + up to 8 friends)
 
@@ -23,6 +36,26 @@ How it works:
 - Network requirements: most home/mobile networks connect directly over WebRTC with STUN. Some restrictive corporate/symmetric NATs may block peer-to-peer connections; if a direct connection cannot be established, the lobby shows a clear timeout message and suggests trying another network or opening a new room.
 - Keep the host tab open while playing — the host browser drives the room. If the host closes the room, friends are returned to the Room Hub with a notice.
 
+## Augment Tree (18 augments · 4 branches)
+
+Open **AUGMENT TREE** from the pause menu (or press `T`; also available on the level-up screen in solo modes) to inspect your neural loadout. Branch augments unlock deeper tiers as you level up:
+
+- **ASSAULT** — Rapid Fire, Heavy Rounds → Split Shot, Piercing Rounds, Weak Point → Ricochet.
+- **SURVIVAL** — Nano Repair, Bounty Hunter → Adrenaline, Nanoweave (regenerate +1.2 integrity/s per tier).
+- **MOBILITY** — Afterburner, Phase Engine, Magnetic Core → Railgun Coils (+15% projectile speed, +8% damage per tier).
+- **PROTOCOL** — Pulse Amplifier (+25% Nova damage, +22 radius, faster recharge), Aegis Capacitor (+0.6s Ward, faster recharge) → Overclock Cell (all active abilities recharge 10% faster) → Fission Core (kills charge the Purge Warhead +20% faster).
+
+Deeper nodes only appear on level-up cards once their linked parent augment is installed; the tree shows every node's tier, installed stacks, availability and requirement. The overlay lives in the same HUD language with active power cards, branch rails and pip counters. Co-op clients render their own synced augment stacks from the host snapshot.
+
+## REDLINE PROTOCOL — visual overhaul
+
+- **Cyberpunk interface layer**: animated CRT scanlines, drifting scan beam, corner brackets with magenta/cyan edge telemetry, glitching chromatic logo, neon chrome buttons with sweeping sheen, cut-corner glass panels, hazard stripes and staggered menu boot-in animations.
+- **Main menu**: asymmetric bento mode deck with a hero Co-op Rooms tile, numbered neon mode cards, a live tactical radar feed with sweep and ping halos, loadout frame chips, amber daily directive terminal and refreshed briefing panel.
+- **HUD**: angular glass vitals with animated HP sheen, neon wave chip, score plate, boss bar with hazard-striped meter, mission tracker, ability dock with radial cooldown rings and an armed-state Purge Warhead button.
+- **Enemies & bosses**: warp-in arcs, rotating threat halos, elite rings, grunt afterburner wakes, spitter charge lasers, splitter fission rings, brute armor arcs, boss reactor aura, orbital shards and enraged lightning arcs; death bursts, multi-ring shockwaves and floating damage numbers were amplified.
+- **Purge cinematic**: screen-wide warm flash, chromatic glitch slices, layered shockwave rings, huge particle burst and a dedicated `TOTAL PURGE` banner.
+- **Holographic augment cards** and the **Augment Matrix** overlay, plus re-skinned Options, Account, Planets, Ship Bay, Ranked, Leaderboard, Pause, Result and Game Over screens and responsive mobile layouts.
+
 ## Difficulty & progression
 
 - **Tougher enemies**: normal enemy health is multiplied by **1.7×** and bosses by **1.45×**, on top of wave/planet scaling. Co-op enemies also gain health per extra pilot (+50% normal, +62% boss per additional pilot) and wave spawn counts scale with room size.
@@ -41,13 +74,13 @@ How it works:
   | 6 | 68 | 163 |
   | 10 | 119 | 294 |
 
-  In co-op, shared XP is also divided by room-size scaling so a full room still has to earn its upgrades. Level-up cards appear without pausing the fight; picks are sent to the host and stack like solo augments.
+  In co-op, shared XP is also divided by room-size scaling so a full room still has to earn its upgrades. Level-up cards appear without pausing the fight; picks are sent to the host and stack like solo augments. Every level-up presents three eligible, unlocked augments from the 18-node tree (or **Overcharge** once everything is maxed).
 
 ## Other game modes
 
 - **Planets (campaign)**: five planets × five levels, credits, permanent Ship Bay upgrades, a boss on level 5 of each planet.
 - **Ranked Duel**: async PvP against another pilot's saved ship (AI-flown if they are offline), stakes, Elo-style rating and leaderboard. Auto-aim is Ranked-only.
-- **Endless**: classic wave survival with contracts, Daily Directive, Overdrive, 12 augments and giant bosses every fifth wave.
+- **Endless**: classic wave survival with contracts, Daily Directive, Overdrive, the 18-node Augment Tree and giant bosses every fifth wave.
 - **Accounts & cloud saves**: optional Supabase email/password sign-in for cloud campaign progress, leaderboard profile and co-op room identity. Guests can still play solo modes offline; co-op rooms require an account so friends recognize each other.
 
 ## Controls
@@ -60,7 +93,11 @@ How it works:
 | Mouse | Aim (all modes except Ranked) |
 | Hold left mouse button | Fire |
 | `Space` or `Shift` | Phase Dash |
+| `Q` | Pulse Nova |
+| `E` | Aegis Ward |
+| `F` | Purge Warhead (when armed at 350 kills/charge) |
 | `1` `2` `3` | Pick an augment |
+| `T` | Augment Tree (from pause or solo level-up; closes back) |
 | `P` or `Esc` | Pause / co-op menu (co-op keeps running) |
 | `M` | Mute / unmute |
 | `Enter` | Confirm from menus / result screens |
@@ -71,19 +108,19 @@ How it works:
 | --- | --- |
 | Left stick | Move |
 | Right stick | Aim and fire |
-| DASH button | Phase Dash |
-| Pause button | Pause, options, contracts or leave |
+| 2×2 power pad | DASH · NOVA · WARD · PURGE, each with a cooldown/charge ring |
+| Pause button | Pause, Augment Tree, options, contracts or leave |
 
 Options include control layout, Endless difficulty, stick size, left-handed sticks, screen shake, damage numbers and master volume.
 
 ## Files
 
 ```
-index.html              Markup: HUD, menus, Co-op Rooms hub, overlays
-style.css               Layout, themes, responsive rules and Co-op Rooms styling
-game.js                 Client game loop, modes, bosses, campaign, duel engine, co-op rendering/input
+index.html              Markup: HUD power dock/touch pad, menus, Co-op Rooms hub, Augment Tree, overlays
+style.css               Redline Protocol cyberpunk theme, animations, responsive layouts and Co-op Rooms styling
+game.js                 Client game loop, powers/Purge Warhead, modes, bosses, campaign, duel engine, co-op rendering/input, Augment Tree UI
 coop.js                 Co-op Rooms: Supabase Realtime signaling, WebRTC data channels, host simulation manager, room hub UI
-coop-sim.js             Shared authoritative co-op simulation (40 Hz tick, 13.3 Hz snapshots) exported as window.NeonCoopSim
+coop-sim.js             Shared authoritative co-op simulation (40 Hz tick, 13.3 Hz snapshots), powers, Purge Warhead & 18 augments as window.NeonCoopSim
 online.js               Supabase auth, cloud save, leaderboard, ranked matchmaking client and shared Realtime client
 vendor/supabase.min.js  Supabase JS client used by online.js
 ```

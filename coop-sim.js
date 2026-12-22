@@ -1,10 +1,10 @@
 'use strict';
 
 /*
- * NEON PURGE — server-side co-op adventure simulation.
- * Authoritative, fixed-tick PvE simulation for 1–4 pilots.
- * The server owns movement, shooting, enemy AI, bosses, waves, XP and level-ups.
- * Clients send input and receive snapshots at 20 Hz.
+ * NEON PURGE — host-authoritative co-op adventure simulation.
+ * Fixed-tick PvE simulation for a host + up to 8 friends (9 pilots).
+ * The host owns movement, shooting, active powers, Purge Warhead, enemy AI, bosses, waves, XP, augments and level-ups.
+ * Clients send 20 Hz inputs and receive snapshots at ~13.3 Hz.
  */
 
 const TAU = Math.PI * 2;
@@ -16,6 +16,12 @@ const DASH_SPEED = 1720;
 const DASH_TIME = 0.14;
 const HEAL_AMOUNT = 30;
 const MAX_PLAYERS = 9; // host + up to 8 friends
+const PURGE_GOAL = 350; // shared team kills needed to arm the Purge Warhead
+const NOVA_CD = 8;
+const NOVA_DAMAGE = 70;
+const NOVA_RADIUS = 250;
+const WARD_CD = 14;
+const WARD_TIME = 4.5;
 
 // Global difficulty pass: enemies are tougher to kill and level-ups take far longer.
 const ENEMY_HP_SCALE = 1.7;
@@ -55,19 +61,26 @@ const ENEMY_TYPES = {
   },
 };
 
+// Augment Tree: each branch unlocks deeper tiers. Keep in sync with UPGRADES in game.js.
 const UPGRADE_DEFS = {
   rapid: { max: 6, apply(p) { p.fireRate = Math.min(24, p.fireRate * 1.22); } },
   damage: { max: 6, apply(p) { p.damage *= 1.28; } },
-  multi: { max: 4, apply(p) { p.projectiles += 1; } },
-  pierce: { max: 3, apply(p) { p.pierce += 1; } },
-  crit: { max: 4, apply(p) { p.critChance += 0.12; } },
+  multi: { max: 4, requires: (up) => (up.rapid || 0) >= 1, apply(p) { p.projectiles += 1; } },
+  pierce: { max: 3, requires: (up) => (up.damage || 0) >= 1, apply(p) { p.pierce += 1; } },
+  crit: { max: 4, requires: (up) => (up.rapid || 0) >= 1 || (up.damage || 0) >= 1, apply(p) { p.critChance += 0.12; } },
+  ricochet: { max: 2, requires: (up) => (up.pierce || 0) >= 1, apply(p) { p.bounce += 1; } },
   speed: { max: 4, apply(p) { p.speed = Math.min(500, p.speed * 1.12); } },
   dash: { max: 3, apply(p) { p.dashCd = Math.max(0.45, p.dashCd * 0.78); } },
   magnet: { max: 3, apply(p) { p.magnet += 55; p.xpGain += 0.1; } },
-  ricochet: { max: 2, apply(p) { p.bounce += 1; } },
+  coils: { max: 3, requires: (up) => (up.damage || 0) >= 1 || (up.speed || 0) >= 1, apply(p) { p.projSpeed *= 1.15; p.damage *= 1.08; } },
   vitality: { max: 5, apply(p) { p.maxHp += 25; p.hp = Math.min(p.maxHp, p.hp + 35); } },
-  adrenaline: { max: 3, apply(p) { p.adrenaline += 1; } },
+  adrenaline: { max: 3, requires: (up) => (up.vitality || 0) >= 1, apply(p) { p.adrenaline += 1; } },
+  regen: { max: 3, requires: (up) => (up.vitality || 0) >= 1, apply(p) { p.regen += 1.2; } },
   bounty: { max: 4, apply(p) { p.scoreMult += 0.12; p.healBonus += 0.02; } },
+  nova: { max: 4, requires: (up) => (up.dash || 0) >= 1, apply(p) { p.novaDamage *= 1.25; p.novaRadius += 22; p.novaCd = Math.max(3, p.novaCd * 0.94); } },
+  ward: { max: 4, requires: (up) => (up.vitality || 0) >= 1, apply(p) { p.wardDuration += 0.6; p.wardCd = Math.max(6, p.wardCd * 0.92); } },
+  charged: { max: 3, requires: (up) => (up.nova || 0) >= 1 || (up.ward || 0) >= 1, apply(p) { p.novaCd = Math.max(2.5, p.novaCd * 0.9); p.wardCd = Math.max(5, p.wardCd * 0.9); p.dashCd = Math.max(0.45, p.dashCd * 0.9); } },
+  purge: { max: 3, requires: (up) => (up.charged || 0) >= 1, apply(p) { p.nukeGain += 0.2; } },
   overcharge: { max: 8, apply(p) { p.hp = p.maxHp; } },
 };
 const UPGRADE_IDS = Object.keys(UPGRADE_DEFS).filter((id) => id !== 'overcharge');
@@ -121,6 +134,9 @@ class CoopSim {
     this.result = null;
     this.interval = null;
     this.events = [];
+    this.purgeCharge = 0;
+    this.purgeGoal = PURGE_GOAL;
+    this.purging = false;
 
     this.wave = 0;
     this.waveActive = false;
@@ -154,11 +170,13 @@ class CoopSim {
       maxHp: 100, hp: 100, speed: 340, fireRate: 7.5, damage: 17, projSpeed: 1150,
       projectiles: 1, pierce: 0, critChance: 0.06, critMult: 2.2, bounce: 0,
       xpGain: 1, dashCd: 1.5, magnet: 135, adrenaline: 0, healBonus: 0, scoreMult: 1,
+      novaCd: NOVA_CD, novaTimer: 0, novaDamage: NOVA_DAMAGE, novaRadius: NOVA_RADIUS,
+      wardCd: WARD_CD, wardTimer: 0, wardTime: 0, wardDuration: WARD_TIME, regen: 0, nukeGain: 1,
       level: 1, xp: 0, xpNeed: xpNeeded(1), up: {},
       pendingLevelUps: 0, choosing: false, currentChoices: null,
       dashTimer: 0, dashTime: 0, dashX: 1, dashY: 0, invuln: 1.8, fireTimer: 0, recoil: 0,
       dead: false, downTimer: 0, knockX: 0, knockY: 0, kills: 0, overdrive: 0,
-      input: { mx: 0, my: 0, aim: 0, fire: false, dash: false, lastAt: 0 },
+      input: { mx: 0, my: 0, aim: 0, fire: false, dash: false, nova: false, ward: false, nuke: false, lastAt: 0 },
     };
     frame.apply(p);
     p.hp = p.maxHp;
@@ -243,6 +261,9 @@ class CoopSim {
     p.input.aim = Math.atan2(Math.sin(a), Math.cos(a));
     p.input.fire = !!raw.fire;
     if (raw.dash) p.input.dash = true;
+    if (raw.nova) p.input.nova = true;
+    if (raw.ward) p.input.ward = true;
+    if (raw.nuke) p.input.nuke = true;
     p.input.lastAt = Date.now();
   }
 
@@ -262,7 +283,11 @@ class CoopSim {
   }
 
   rollChoices(p, count) {
-    const pool = UPGRADE_IDS.filter((id) => (p.up[id] || 0) < UPGRADE_DEFS[id].max);
+    const pool = UPGRADE_IDS.filter((id) => {
+      const def = UPGRADE_DEFS[id];
+      if ((p.up[id] || 0) >= def.max) return false;
+      return !def.requires || def.requires(p.up || {});
+    });
     if (pool.length === 0) return ['overcharge'];
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -576,12 +601,16 @@ class CoopSim {
       if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - dt);
       if (p.fireTimer > 0) p.fireTimer = Math.max(0, p.fireTimer - dt);
       if (p.overdrive > 0) p.overdrive = Math.max(0, p.overdrive - dt);
+      if (p.novaTimer > 0) p.novaTimer = Math.max(0, p.novaTimer - dt);
+      if (p.wardTimer > 0) p.wardTimer = Math.max(0, p.wardTimer - dt);
+      if (p.wardTime > 0) p.wardTime = Math.max(0, p.wardTime - dt);
       p.recoil *= Math.exp(-11 * dt);
       p.knockX *= Math.exp(-8.5 * dt);
       p.knockY *= Math.exp(-8.5 * dt);
 
       if (p.dead) {
         p.vx = 0; p.vy = 0;
+        p.input.nova = false; p.input.ward = false; p.input.nuke = false; p.input.dash = false;
         p.downTimer -= dt;
         if (p.downTimer <= 0) {
           const alive = [...this.players.values()].filter((q) => q.id !== p.id && !q.dead);
@@ -608,6 +637,8 @@ class CoopSim {
       const firing = !stale && p.input.fire;
       p.angle = p.input.aim;
 
+      if (p.regen > 0 && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + p.regen * dt);
+
       if (p.input.dash) {
         p.input.dash = false;
         if (!stale && p.dashTimer <= 0 && p.dashTime <= 0) {
@@ -620,6 +651,18 @@ class CoopSim {
           p.invuln = Math.max(p.invuln, 0.26);
           this.events.push({ k: 'dash', id: p.id, x: r1(p.x), y: r1(p.y), a: r2(p.angle) });
         }
+      }
+      if (p.input.nova) {
+        p.input.nova = false;
+        if (!stale && p.novaTimer <= 0) this.castNova(p);
+      }
+      if (p.input.ward) {
+        p.input.ward = false;
+        if (!stale && p.wardTimer <= 0) this.castWard(p);
+      }
+      if (p.input.nuke) {
+        p.input.nuke = false;
+        if (!stale) this.activatePurge(p.id);
       }
 
       const lowHp = p.hp / p.maxHp <= 0.45;
@@ -650,6 +693,62 @@ class CoopSim {
 
       if (firing && p.fireTimer <= 0) this.shoot(p, lowHp);
     }
+  }
+
+  castNova(p) {
+    p.novaTimer = p.novaCd;
+    const radius = p.novaRadius;
+    const dmg = p.novaDamage;
+    this.events.push({ k: 'nova', id: p.id, x: r1(p.x), y: r1(p.y), r: Math.round(radius), c: SLOT_COLORS[p.slot] || '#4df5ff' });
+    const hit = (e) => {
+      if (!e || e.dead) return;
+      const dx = e.x - p.x;
+      const dy = e.y - p.y;
+      const d = Math.hypot(dx, dy) || 1;
+      if (d - e.r > radius) return;
+      this.damageEnemy(e, dmg, false, dx / d, dy / d, p.id, e.x, e.y);
+    };
+    for (const e of [...this.enemies]) hit(e);
+    if (this.boss && !this.boss.dead) hit(this.boss);
+    let cleared = 0;
+    for (const b of this.ebullets) {
+      if (b.dead) continue;
+      const dx = b.x - p.x;
+      const dy = b.y - p.y;
+      if (dx * dx + dy * dy <= radius * radius) { b.dead = true; cleared += 1; }
+    }
+    if (cleared > 0) this.events.push({ k: 'novaClear', x: r1(p.x), y: r1(p.y), n: cleared });
+  }
+
+  castWard(p) {
+    p.wardTimer = p.wardCd;
+    p.wardTime = p.wardDuration;
+    this.events.push({ k: 'ward', id: p.id, x: r1(p.x), y: r1(p.y), t: r2(p.wardDuration) });
+  }
+
+  activatePurge(pilotId) {
+    if (!this.active || !this.waveActive || this.purgeCharge < this.purgeGoal) return false;
+    this.purgeCharge = 0;
+    const caster = this.players.get(pilotId);
+    this.events.push({
+      k: 'nuke', id: pilotId || null,
+      x: r1(caster ? caster.x : WORLD.w / 2), y: r1(caster ? caster.y : WORLD.h / 2),
+    });
+    this.purging = true;
+    this.spawnQueue = [];
+    this.spawnCursor = 0;
+    this.markers.length = 0;
+    const targets = [...this.enemies];
+    if (this.boss && !this.boss.dead) targets.push(this.boss);
+    for (const e of targets) if (!e.dead) this.killEnemy(e, pilotId);
+    this.enemies = [];
+    this.ebullets.length = 0;
+    this.purging = false;
+    if (this.waveActive) {
+      this.endWave();
+      this.intermission = Math.min(this.intermission, 1.25);
+    }
+    return true;
   }
 
   shoot(p, lowHp) {
@@ -1019,6 +1118,7 @@ class CoopSim {
     const gained = Math.round(e.score * mult * (killer ? killer.scoreMult || 1 : 1));
     this.score += gained;
     if (killer) killer.kills += 1;
+    this.purgeCharge = Math.min(this.purgeGoal, this.purgeCharge + (killer ? (killer.nukeGain || 1) : 1));
 
     this.events.push({
       k: 'kill', x: r1(e.x), y: r1(e.y), r: r2(e.r), c: e.color, boss: !!e.boss,
@@ -1045,7 +1145,7 @@ class CoopSim {
       }
     }
 
-    if (e.type === 'splitter' && !e.boss) {
+    if (e.type === 'splitter' && !e.boss && !this.purging) {
       const n = e.elite ? 4 : 3;
       const baseA = rand(0, TAU);
       for (let k = 0; k < n; k++) {
@@ -1078,6 +1178,13 @@ class CoopSim {
 
   hurtPlayer(p, amount, sx, sy) {
     if (p.dead || p.invuln > 0 || p.dashTime > 0) return;
+    if (p.wardTime > 0) {
+      if (!p.wardBlockAt || this.time - p.wardBlockAt > 0.16) {
+        p.wardBlockAt = this.time;
+        this.events.push({ k: 'block', id: p.id, x: r1(p.x), y: r1(p.y) });
+      }
+      return;
+    }
     p.hp -= amount;
     p.invuln = 0.85;
     const a = Math.atan2(p.y - sy, p.x - sx);
@@ -1089,8 +1196,12 @@ class CoopSim {
       p.downTimer = 6;
       p.vx = 0; p.vy = 0; p.dashTime = 0;
       p.knockX = 0; p.knockY = 0;
+      p.wardTime = 0;
       p.input.fire = false;
       p.input.dash = false;
+      p.input.nova = false;
+      p.input.ward = false;
+      p.input.nuke = false;
       this.events.push({ k: 'down', id: p.id, x: r1(p.x), y: r1(p.y) });
     } else {
       this.events.push({
@@ -1227,6 +1338,9 @@ class CoopSim {
       xpNeed: p.xpNeed, dead: p.dead, downTimer: r2(Math.max(0, p.downTimer)),
       dashTimer: r2(p.dashTimer), dashCd: r2(p.dashCd), dashTime: r3(p.dashTime),
       invuln: r2(p.invuln), kills: p.kills,
+      novaTimer: r2(p.novaTimer), novaCd: r2(p.novaCd),
+      wardTimer: r2(p.wardTimer), wardCd: r2(p.wardCd), wardTime: r2(p.wardTime), wardDuration: r2(p.wardDuration),
+      regen: r2(p.regen || 0), nukeGain: r2(p.nukeGain || 1), up: Object.assign({}, p.up),
     };
   }
 
@@ -1239,6 +1353,7 @@ class CoopSim {
       wave: this.wave, waveActive: this.waveActive, intermission: r2(Math.max(0, this.intermission)),
       remaining: this.remainingCount(), waveTotal: this.waveTotalSpawns,
       score: this.score, kills: this.kills, combo: this.combo, comboTimer: r2(Math.max(0, this.comboTimer)),
+      purgeCharge: r1(this.purgeCharge), purgeGoal: this.purgeGoal, purgeReady: this.purgeCharge >= this.purgeGoal,
       boss: this.serializeBoss(),
       players: [...this.players.values()].map((p) => this.serializePlayer(p)),
       enemies: this.enemies.filter((e) => !e.dead).map((e) => ({
@@ -1277,6 +1392,12 @@ const COOP_SIM_API = {
   SLOT_COLORS,
   ENEMY_HP_SCALE,
   BOSS_HP_SCALE,
+  PURGE_GOAL,
+  NOVA_CD,
+  NOVA_DAMAGE,
+  NOVA_RADIUS,
+  WARD_CD,
+  WARD_TIME,
   xpNeeded,
 };
 

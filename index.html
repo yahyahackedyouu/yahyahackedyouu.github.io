@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#050812">
-  <meta name="description" content="NEON PURGE is a fast top-down arena shooter with a five planet campaign, live co-op rooms with friends, ranked duels and an online leaderboard. Free on desktop and phone.">
-  <meta property="og:title" content="NEON PURGE | Co-op Rooms, Planets, Ranked Duels and Endless">
-  <meta property="og:description" content="Create a co-op room, share the code with friends, and fight together. Upgrade your ship across five planets, duel other pilots in Ranked, and climb the online leaderboard.">
+  <meta name="description" content="NEON PURGE: a neon cyberpunk top-down arena shooter with Pulse Nova, Aegis Ward, a 350-kill Purge Warhead, an 18-node Augment Tree, live co-op rooms for up to 8 friends, a five planet campaign, ranked duels and an online leaderboard.">
+  <meta property="og:title" content="NEON PURGE | Redline Protocol — Co-op Rooms, Powers and Augment Tree">
+  <meta property="og:description" content="Create a co-op room, share the code with friends, and unleash Pulse Nova, Aegis Ward and the Purge Warhead. Unlock branch augments, duel other pilots in Ranked, and climb the leaderboard.">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary">
   <title>NEON PURGE | 2D Arena Shooter</title>
@@ -15,6 +15,18 @@
 </head>
 <body data-state="menu">
   <canvas id="game" tabindex="-1" aria-label="Neon Purge arena"></canvas>
+
+  <!-- ───────────────────────────── CYBER CHROME ───────────────────────────── -->
+  <div id="fx-chrome" class="fx-chrome" aria-hidden="true">
+    <span class="fx-scanbeam"></span>
+    <span class="fx-noise"></span>
+    <span class="fx-corner fx-corner-tl"></span>
+    <span class="fx-corner fx-corner-tr"></span>
+    <span class="fx-corner fx-corner-bl"></span>
+    <span class="fx-corner fx-corner-br"></span>
+    <span class="fx-edge-code fx-edge-left">SYS//NP-07 · NEURAL GRID · PURGE PROTOCOL</span>
+    <span class="fx-edge-code fx-edge-right">LINK 09 NODES · AUGMENT MATRIX ONLINE</span>
+  </div>
 
   <!-- ───────────────────────────── HUD ───────────────────────────── -->
   <div id="hud" class="hud" aria-label="Heads-up display">
@@ -116,18 +128,55 @@
         <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE</span>
         <span><kbd>MOUSE</kbd> AIM / FIRE</span>
         <span><kbd>SPACE</kbd> DASH</span>
+        <span class="hint-power"><kbd>Q</kbd> NOVA</span>
+        <span class="hint-power"><kbd>E</kbd> WARD</span>
+        <span class="hint-power"><kbd>F</kbd> PURGE</span>
       </div>
-      <div class="dash-meter" id="dash-meter">
-        <div class="dash-ring" id="dash-ring">
-          <div class="dash-ring-inner">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5.5 13.2H11L10 21l8-10.5h-5.6L13 3Z"/></svg>
-          </div>
-        </div>
-        <div class="dash-info">
-          <span class="dash-title">PHASE DASH</span>
-          <span class="dash-status" id="dash-status">READY</span>
-        </div>
-        <kbd>SPACE</kbd>
+      <div class="ability-dock" role="group" aria-label="Pilot powers">
+        <button class="dash-meter ability-btn ability-dash" id="dash-meter" type="button" aria-label="Phase Dash (Space)" title="Phase Dash (Space)">
+          <span class="dash-ring ability-ring" id="dash-ring">
+            <span class="dash-ring-inner ability-core">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5.5 13.2H11L10 21l8-10.5h-5.6L13 3Z"/></svg>
+            </span>
+          </span>
+          <span class="dash-info ability-info">
+            <span class="dash-title ability-title"><kbd>SPACE</kbd>PHASE DASH</span>
+            <span class="dash-status ability-status" id="dash-status">READY</span>
+          </span>
+        </button>
+        <button class="ability-btn ability-nova" id="ability-nova" type="button" aria-label="Pulse Nova (Q)" title="Pulse Nova (Q)">
+          <span class="ability-ring" id="ability-nova-ring">
+            <span class="ability-core">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg>
+            </span>
+          </span>
+          <span class="ability-info">
+            <span class="ability-title"><kbd>Q</kbd>PULSE NOVA</span>
+            <strong class="ability-status" id="ability-nova-status">READY</strong>
+          </span>
+        </button>
+        <button class="ability-btn ability-ward" id="ability-ward" type="button" aria-label="Aegis Ward (E)" title="Aegis Ward (E)">
+          <span class="ability-ring" id="ability-ward-ring">
+            <span class="ability-core">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5.5v6.3c0 4.6 3.2 8.2 8 10.2 4.8-2 8-5.6 8-10.2V5.5L12 2Z"/><path d="m8.8 12 2.2 2.2 4.4-4.4"/></svg>
+            </span>
+          </span>
+          <span class="ability-info">
+            <span class="ability-title"><kbd>E</kbd>AEGIS WARD</span>
+            <strong class="ability-status" id="ability-ward-status">READY</strong>
+          </span>
+        </button>
+        <button class="ability-btn ability-nuke" id="ability-nuke" type="button" aria-label="Purge Warhead (F)" title="Purge Warhead — armed at 350 kills (F)">
+          <span class="ability-ring" id="ability-nuke-ring">
+            <span class="ability-core">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.2"/><path d="M12 2v5.5M12 16.5V22M2 12h5.5M16.5 12H22"/><circle cx="12" cy="12" r="8.2"/></svg>
+            </span>
+          </span>
+          <span class="ability-info">
+            <span class="ability-title"><kbd>F</kbd>PURGE WARHEAD</span>
+            <strong class="ability-status" id="ability-nuke-status">0 / 350</strong>
+          </span>
+        </button>
       </div>
     </div>
   </div>
@@ -138,11 +187,28 @@
       <div class="stick-base" id="stick-move"><span class="stick-knob" id="knob-move"></span></div>
       <span class="stick-tag">MOVE</span>
     </div>
-    <button id="btn-dash-touch" class="touch-dash" type="button" aria-label="Phase dash">
-      <span class="touch-dash-ring" id="touch-dash-ring"></span>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5.5 13.2H11L10 21l8-10.5h-5.6L13 3Z"/></svg>
-      <b>DASH</b>
-    </button>
+    <div class="touch-actions" role="group" aria-label="Pilot powers">
+      <button id="btn-dash-touch" class="touch-power touch-dash ready" type="button" aria-label="Phase dash">
+        <span class="touch-dash-ring touch-power-ring" id="touch-dash-ring"></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5.5 13.2H11L10 21l8-10.5h-5.6L13 3Z"/></svg>
+        <b>DASH</b><em id="touch-dash-status">READY</em>
+      </button>
+      <button id="btn-nova-touch" class="touch-power touch-nova" type="button" aria-label="Pulse nova">
+        <span class="touch-dash-ring touch-power-ring" id="touch-nova-ring"></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg>
+        <b>NOVA</b><em id="touch-nova-status">READY</em>
+      </button>
+      <button id="btn-ward-touch" class="touch-power touch-ward" type="button" aria-label="Aegis ward">
+        <span class="touch-dash-ring touch-power-ring" id="touch-ward-ring"></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5.5v6.3c0 4.6 3.2 8.2 8 10.2 4.8-2 8-5.6 8-10.2V5.5L12 2Z"/><path d="m8.8 12 2.2 2.2 4.4-4.4"/></svg>
+        <b>WARD</b><em id="touch-ward-status">READY</em>
+      </button>
+      <button id="btn-nuke-touch" class="touch-power touch-nuke" type="button" aria-label="Purge warhead">
+        <span class="touch-dash-ring touch-power-ring" id="touch-nuke-ring"></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.2"/><path d="M12 2v5.5M12 16.5V22M2 12h5.5M16.5 12H22"/><circle cx="12" cy="12" r="8.2"/></svg>
+        <b>PURGE</b><em id="touch-nuke-status">0/350</em>
+      </button>
+    </div>
     <div class="stick-zone" id="zone-aim" data-stick="aim">
       <div class="stick-base" id="stick-aim"><span class="stick-knob" id="knob-aim"></span></div>
       <span class="stick-tag">AIM · FIRE</span>
@@ -164,6 +230,18 @@
 
   <!-- ───────────────────────────── MAIN MENU ───────────────────────────── -->
   <section id="screen-menu" class="overlay overlay-menu" aria-labelledby="menu-title">
+    <div class="menu-hud-strip" aria-hidden="true">
+      <span><i></i>SYS.ONLINE // GRID-07</span>
+      <span class="strip-mid">NEON PURGE · REDLINE PROTOCOL</span>
+      <span>BUILD 6.0.0 // NIGHT LINK</span>
+    </div>
+    <div class="menu-rail" aria-hidden="true">
+      <span class="rail-line"></span>
+      <b>07</b>
+      <span class="rail-copy">NEURAL LINK · SECURE</span>
+      <span class="rail-copy">PURGE PROTOCOL</span>
+      <span class="rail-bars"><i></i><i></i><i></i><i></i><i></i></span>
+    </div>
     <div class="account-bar">
       <span class="account-dot" id="account-dot"></span>
       <div class="account-info">
@@ -180,7 +258,7 @@
           <span class="logo-main" data-text="//PURGE"><span class="logo-slash">//</span>PURGE</span>
         </h1>
         <p class="menu-tagline">The grid is overrun. <strong>Light it up.</strong></p>
-        <p class="menu-desc">Fly the planet campaign, upgrade your ship, and duel other pilots' saved ships in Ranked. Create a Co-op Room, send your friends the code, and fight giant bosses together — or jump into Endless and chase the best score.</p>
+        <p class="menu-desc">Fly the planet campaign, duel rival pilots in Ranked, or open a Co-op Room for up to 8 friends. Unlock branch augments, trigger Pulse Nova and Aegis Ward, and arm the <b>Purge Warhead</b> at 350 kills.</p>
 
         <div class="mode-grid" aria-label="Game modes">
           <button id="btn-mode-coop" class="mode-card mode-coop" type="button" style="--mode-color:#8cff6b">
@@ -267,8 +345,12 @@
             <span class="ctrl-label">PHASE DASH</span>
           </div>
           <div class="ctrl desktop-only">
+            <span class="keys"><kbd>Q</kbd><kbd>E</kbd><kbd>F</kbd></span>
+            <span class="ctrl-label">NOVA · WARD · PURGE</span>
+          </div>
+          <div class="ctrl desktop-only">
             <span class="keys"><kbd>P</kbd></span>
-            <span class="ctrl-label">PAUSE</span>
+            <span class="ctrl-label">PAUSE / TREE <kbd>T</kbd></span>
           </div>
           <div class="ctrl touch-only">
             <span class="keys"><kbd class="kbd-wide">L-STICK</kbd></span>
@@ -279,8 +361,8 @@
             <span class="ctrl-label">AIM + FIRE</span>
           </div>
           <div class="ctrl touch-only">
-            <span class="keys"><kbd class="kbd-wide">DASH</kbd></span>
-            <span class="ctrl-label">PHASE DASH</span>
+            <span class="keys"><kbd class="kbd-wide">DASH · NOVA · WARD · PURGE</kbd></span>
+            <span class="ctrl-label">PILOT POWERS</span>
           </div>
         </div>
       </div>
@@ -331,20 +413,20 @@
             <div class="brief-item">
               <span class="brief-num">03</span>
               <div>
-                <strong>RANKED &amp; ENDLESS</strong>
-                <p>Stake credits in automatic-fire Ranked duels, or chase your personal best in classic Endless survival.</p>
+                <strong>POWERS &amp; AUGMENT TREE</strong>
+                <p>Dash, Pulse Nova and Aegis Ward are yours from the first drop. Branch augments unlock deeper tiers, and 350 kills arms the Purge Warhead.</p>
               </div>
             </div>
           </div>
           <div class="brief-foot">
             <span>FLEET</span>
-            <span>5 PLANETS <b>//</b> 6 SHIP SYSTEMS</span>
+            <span>5 PLANETS <b>//</b> 18 AUGMENTS <b>//</b> 4 POWERS</span>
           </div>
         </div>
       </aside>
     </div>
     <footer class="menu-footer">
-      <span>BUILD 5.1.0 <b>//</b> CO-OP ROOM CODES + UP TO 8 FRIENDS</span>
+      <span>BUILD 6.0.0 <b>//</b> REDLINE PROTOCOL · POWERS + PURGE WARHEAD + AUGMENT TREE</span>
       <span class="footer-mid">NO EXTRACTION. NO MERCY.</span>
       <span>KEYBOARD + MOUSE / TOUCH STICKS <b>//</b> HEADPHONES RECOMMENDED</span>
     </footer>
@@ -358,7 +440,10 @@
       <p class="overlay-sub"><span id="levelup-sub">Install one augment to continue</span><span id="levelup-queue" class="queue-badge" hidden></span></p>
     </header>
     <div id="upgrade-cards" class="upgrade-cards" role="group" aria-label="Augment choices"></div>
-    <p class="levelup-hint"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> or click a card to install</p>
+    <div class="levelup-foot">
+      <p class="levelup-hint"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> or click a card to install</p>
+      <button id="btn-tree-levelup" class="btn btn-ghost btn-compact" type="button"><span>AUGMENT TREE</span><kbd>T</kbd></button>
+    </div>
   </section>
 
   <!-- ──────────────────────────── PAUSE ──────────────────────────── -->
@@ -372,6 +457,7 @@
           <span>RESUME RUN</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13"/><path d="m13 6 6 6-6 6"/></svg>
         </button>
+        <button id="btn-tree-pause" class="btn btn-ghost" type="button"><span>AUGMENT TREE</span></button>
         <button id="btn-options-pause" class="btn btn-ghost" type="button">OPTIONS</button>
         <button id="btn-restart-pause" class="btn btn-ghost" type="button">RESTART RUN</button>
         <button id="btn-quit" class="btn btn-quiet" type="button">QUIT TO MENU</button>
@@ -384,10 +470,14 @@
         <span class="desktop-only"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
         <span class="desktop-only"><kbd>MOUSE</kbd> Aim + fire</span>
         <span class="desktop-only"><kbd>SPACE</kbd> Phase dash</span>
+        <span class="desktop-only"><kbd>Q</kbd> Pulse Nova</span>
+        <span class="desktop-only"><kbd>E</kbd> Aegis Ward</span>
+        <span class="desktop-only"><kbd>F</kbd> Purge Warhead</span>
+        <span class="desktop-only"><kbd>T</kbd> Augment tree</span>
         <span class="desktop-only"><kbd>M</kbd> Mute</span>
         <span class="touch-only"><kbd>L-STICK</kbd> Move</span>
         <span class="touch-only"><kbd>R-STICK</kbd> Aim + fire</span>
-        <span class="touch-only"><kbd>DASH</kbd> Phase dash</span>
+        <span class="touch-only"><kbd>POWER PAD</kbd> Dash · Nova · Ward · Purge</span>
       </div>
     </div>
   </section>
@@ -666,6 +756,23 @@
       </div>
       <div id="leaderboard-list" class="leaderboard-list" aria-live="polite"></div>
       <p id="leaderboard-note" class="account-note"></p>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────── AUGMENT TREE ─────────────────────────── -->
+  <section id="screen-tree" class="overlay overlay-modal overlay-tree" role="dialog" aria-modal="true" hidden aria-labelledby="tree-title">
+    <div class="modal-card modal-tree">
+      <header class="tree-head">
+        <div>
+          <p class="eyebrow"><span class="eyebrow-dot"></span>NEURAL LOADOUT <span class="eyebrow-id">// AUGMENT MATRIX</span></p>
+          <h2 id="tree-title" class="overlay-title">AUGMENT TREE</h2>
+          <p id="tree-sub" class="overlay-sub">Branch augments unlock deeper tiers as you level up.</p>
+        </div>
+        <button id="btn-tree-close" class="btn btn-ghost btn-compact" type="button"><span>BACK</span></button>
+      </header>
+      <div id="tree-powers" class="tree-powers" aria-label="Active powers"></div>
+      <div id="tree-board" class="tree-board" aria-label="Augment branches"></div>
+      <p id="tree-note" class="tree-note">Install augments on level-up. Deeper nodes unlock after their linked parent. <kbd>Q</kbd> Pulse Nova · <kbd>E</kbd> Aegis Ward · <kbd>F</kbd> Purge Warhead at 350 kills.</p>
     </div>
   </section>
 

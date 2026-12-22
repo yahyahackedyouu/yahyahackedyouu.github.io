@@ -823,7 +823,10 @@
       }
       if (msg.t === 'i') {
         if (hostSim && state.room.state === 'playing') {
-          hostSim.setInput(member.id, { mx: msg.m, my: msg.n, aim: msg.a, fire: !!msg.f, dash: !!msg.d });
+          hostSim.setInput(member.id, {
+            mx: msg.m, my: msg.n, aim: msg.a, fire: !!msg.f, dash: !!msg.d,
+            nova: !!msg.nv, ward: !!msg.wd, nuke: !!msg.pk,
+          });
         }
         return;
       }
@@ -967,7 +970,11 @@
         const peer = peers.get(clientHostId);
         if (peer && peer.dcOpen) {
           const r3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
-          safeSend(peer, { t: 'i', m: r3(input.mx), n: r3(input.my), a: r3(input.aim), f: input.fire ? 1 : 0, d: input.dash ? 1 : 0 });
+          safeSend(peer, {
+            t: 'i', m: r3(input.mx), n: r3(input.my), a: r3(input.aim),
+            f: input.fire ? 1 : 0, d: input.dash ? 1 : 0,
+            nv: input.nova ? 1 : 0, wd: input.ward ? 1 : 0, pk: input.nuke ? 1 : 0,
+          });
         }
       }
     },
