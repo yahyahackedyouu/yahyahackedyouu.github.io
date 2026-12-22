@@ -76,6 +76,11 @@
     const c = hexToRgb(hex);
     return `rgba(${c[0]},${c[1]},${c[2]},${alpha})`;
   }
+  // Deterministic hash for planet surface details, weather and decals (no per-frame allocations).
+  function hash01(n) {
+    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+    return x - Math.floor(x);
+  }
   function weightedPick(pool) {
     let total = 0;
     for (const item of pool) total += item.w;
@@ -501,11 +506,51 @@
   /* ───────────────────────────── Planets & ship progression ───────────────────────────── */
 
   const PLANETS = [
-    { id: 1, name: 'KELVAR-9', subtitle: 'Scorched Frontier', color: '#ff9a4d', glow: '#ffd166', boss: 'colossus', desc: 'Rust deserts and broken salvage yards. A good place to learn the guns.' },
-    { id: 2, name: 'CRYON-4', subtitle: 'Frozen Relay', color: '#3df5ff', glow: '#9bf8ff', boss: 'boss', desc: 'A frozen comms array guarded by old defense machines.' },
-    { id: 3, name: 'VERDANT-7', subtitle: 'Hive Overgrowth', color: '#8cff6b', glow: '#b7ff9e', boss: 'hive', desc: 'A jungle relay crawling with hive drones and thick armor.' },
-    { id: 4, name: 'PYRA PRIME', subtitle: 'Cinder Forge', color: '#ff4d6d', glow: '#ff9a5c', boss: 'colossus', desc: 'An active forge world with heavy grids and a siege colossus.' },
-    { id: 5, name: 'NEXUS ZERO', subtitle: 'Machine Throne', color: '#b48cff', glow: '#d9c7ff', boss: 'hive', desc: 'The heart of the swarm. Only a fully built ship survives here.' },
+    {
+      id: 1, slug: 'kelvar', name: 'KELVAR-9', subtitle: 'Scorched Frontier',
+      color: '#ff9a4d', glow: '#ffd166', accent: '#ff3d1f', threat: 4, hazard: 'MAGMA STORMS', atmo: 'TOXIC ASH',
+      boss: 'colossus', desc: 'Rust deserts and broken salvage yards split by rivers of fire. A brutal place to learn the guns.',
+      env: {
+        groundA: 'rgba(96,34,16,.38)', groundB: 'rgba(20,10,20,.56)', grid: 'rgba(255,170,90,.07)',
+        edge: '#ff9a4d', accent: '#ffd166', hot: '#ff5a2a', decal: 'lava', weather: 'ember',
+      },
+    },
+    {
+      id: 2, slug: 'cryon', name: 'CRYON-4', subtitle: 'Frozen Relay',
+      color: '#3df5ff', glow: '#9bf8ff', accent: '#4d7dff', threat: 3, hazard: 'CRYO QUAKES', atmo: 'ABSOLUTE ZERO',
+      boss: 'boss', desc: 'A frozen comms array entombed in ancient ice, guarded by defense machines waking beneath the frost.',
+      env: {
+        groundA: 'rgba(24,76,118,.34)', groundB: 'rgba(5,14,32,.62)', grid: 'rgba(130,235,255,.085)',
+        edge: '#3df5ff', accent: '#c6fdff', hot: '#5d8cff', decal: 'ice', weather: 'snow',
+      },
+    },
+    {
+      id: 3, slug: 'verdant', name: 'VERDANT-7', subtitle: 'Hive Overgrowth',
+      color: '#8cff6b', glow: '#b7ff9e', accent: '#ff3ec8', threat: 4, hazard: 'HIVE SPORES', atmo: 'BIOHAZARD',
+      boss: 'hive', desc: 'A jungle relay consumed by living hive mass. Every vine is a nerve, every spore a hunter.',
+      env: {
+        groundA: 'rgba(23,76,44,.36)', groundB: 'rgba(7,16,18,.62)', grid: 'rgba(140,255,120,.07)',
+        edge: '#8cff6b', accent: '#b7ff9e', hot: '#ff3ec8', decal: 'hive', weather: 'spores',
+      },
+    },
+    {
+      id: 4, slug: 'pyra', name: 'PYRA PRIME', subtitle: 'Cinder Forge',
+      color: '#ff4d6d', glow: '#ff9a5c', accent: '#ffd23f', threat: 5, hazard: 'SOLAR FLARES', atmo: 'MOLTEN',
+      boss: 'colossus', desc: 'An active forge world split by magma oceans and siege-grade foundries. The heat alone kills the careless.',
+      env: {
+        groundA: 'rgba(96,16,30,.42)', groundB: 'rgba(17,6,16,.64)', grid: 'rgba(255,120,100,.075)',
+        edge: '#ff4d6d', accent: '#ffd23f', hot: '#ff7a2e', decal: 'lava', weather: 'ember',
+      },
+    },
+    {
+      id: 5, slug: 'nexus', name: 'NEXUS ZERO', subtitle: 'Machine Throne',
+      color: '#b48cff', glow: '#d9c7ff', accent: '#2ef6ff', threat: 5, hazard: 'GRID COLLAPSE', atmo: 'DATA STORM',
+      boss: 'hive', desc: 'The machine throne at the heart of the swarm. A world-sized intellect watches every pilot who enters.',
+      env: {
+        groundA: 'rgba(64,32,116,.38)', groundB: 'rgba(9,5,24,.64)', grid: 'rgba(180,150,255,.085)',
+        edge: '#b48cff', accent: '#2ef6ff', hot: '#ff2bd6', decal: 'circuits', weather: 'data',
+      },
+    },
   ];
   const planetById = (id) => PLANETS[clamp((id | 0) - 1, 0, PLANETS.length - 1)];
 
@@ -3793,18 +3838,365 @@
     ctx.restore();
   }
 
+  function drawPlanetDecals(t, env) {
+    if (!env) return;
+    const W = WORLD.w;
+    const H = WORLD.h;
+    ctx.save();
+    if (env.decal === 'lava') {
+      for (let i = 0; i < 15; i++) {
+        const s = i * 53.7 + 11.3;
+        const x = 160 + hash01(s) * (W - 320);
+        const y = 150 + hash01(s + 7.1) * (H - 300);
+        const rot = hash01(s + 3.3) * TAU;
+        const sc = 0.7 + hash01(s + 9.4) * 0.95;
+        const pulse = 0.5 + 0.5 * Math.sin(t * (1.15 + hash01(s + 4.4) * 1.3) + i * 1.7);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.scale(sc, sc);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        const trace = () => {
+          ctx.beginPath();
+          ctx.moveTo(-108, 4);
+          ctx.lineTo(-58, 16);
+          ctx.lineTo(-22, -12);
+          ctx.lineTo(12, 10);
+          ctx.lineTo(48, -8);
+          ctx.lineTo(98, 6);
+          ctx.moveTo(-22, -12);
+          ctx.lineTo(-10, -38);
+          ctx.lineTo(20, -45);
+          ctx.moveTo(12, 10);
+          ctx.lineTo(28, 35);
+          ctx.lineTo(58, 43);
+          ctx.moveTo(48, -8);
+          ctx.lineTo(72, -26);
+        };
+        // charred crust trench
+        ctx.globalCompositeOperation = 'source-over';
+        trace();
+        ctx.strokeStyle = 'rgba(7,3,9,.62)';
+        ctx.lineWidth = 16;
+        ctx.stroke();
+        // molten glow + core
+        ctx.globalCompositeOperation = 'lighter';
+        trace();
+        ctx.strokeStyle = hexA(env.edge, 0.14 + pulse * 0.16);
+        ctx.lineWidth = 11 + pulse * 3;
+        ctx.stroke();
+        trace();
+        ctx.strokeStyle = hexA(env.hot, 0.48 + pulse * 0.3);
+        ctx.lineWidth = 3.6;
+        ctx.stroke();
+        trace();
+        ctx.strokeStyle = hexA(env.accent, 0.42 + pulse * 0.38);
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+        // glowing fissure nodes
+        if (i % 3 === 0) {
+          drawGlow(12, 10, 26, env.accent, 0.38 + pulse * 0.3);
+          ctx.fillStyle = hexA('#fff6d0', 0.55 + pulse * 0.35);
+          ctx.beginPath();
+          ctx.arc(12, 10, 2.6, 0, TAU);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    } else if (env.decal === 'ice') {
+      for (let i = 0; i < 16; i++) {
+        const s = i * 47.1 + 5.7;
+        const x = 140 + hash01(s) * (W - 280);
+        const y = 130 + hash01(s + 3.7) * (H - 260);
+        const rot = hash01(s + 8.2) * TAU;
+        const sc = 0.65 + hash01(s + 5.5) * 0.85;
+        const shimmer = 0.5 + 0.5 * Math.sin(t * 1.6 + i * 1.9);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.scale(sc, sc);
+        ctx.globalCompositeOperation = 'source-over';
+        // translucent ice sheet
+        ctx.beginPath();
+        ctx.moveTo(-72, 2);
+        ctx.lineTo(-14, -24);
+        ctx.lineTo(66, -8);
+        ctx.lineTo(36, 20);
+        ctx.lineTo(-26, 24);
+        ctx.closePath();
+        ctx.fillStyle = hexA(env.edge, 0.055 + shimmer * 0.035);
+        ctx.fill();
+        ctx.strokeStyle = hexA(env.edge, 0.28 + shimmer * 0.2);
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        // fracture lines
+        ctx.beginPath();
+        ctx.moveTo(-50, 3);
+        ctx.lineTo(-8, -8);
+        ctx.lineTo(14, 8);
+        ctx.lineTo(48, -4);
+        ctx.moveTo(-8, -8);
+        ctx.lineTo(8, -22);
+        ctx.moveTo(14, 8);
+        ctx.lineTo(28, 19);
+        ctx.strokeStyle = hexA('#e9ffff', 0.34 + shimmer * 0.26);
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        // frozen core glint
+        ctx.globalCompositeOperation = 'lighter';
+        drawGlow(-8, -8, 24, env.edge, 0.22 + shimmer * 0.18);
+        ctx.strokeStyle = hexA(env.edge, 0.16 + shimmer * 0.12);
+        ctx.setLineDash([6, 10]);
+        ctx.lineDashOffset = -t * 12;
+        ctx.beginPath();
+        ctx.arc(0, 0, 56, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+    } else if (env.decal === 'hive') {
+      for (let i = 0; i < 14; i++) {
+        const s = i * 61.3 + 9.1;
+        const x = 150 + hash01(s) * (W - 300);
+        const y = 150 + hash01(s + 4.9) * (H - 300);
+        const r = 30 + hash01(s + 2.6) * 44;
+        const pulse = 0.5 + 0.5 * Math.sin(t * (1.1 + hash01(s + 6.2) * 0.8) + i * 2.1);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(hash01(s + 1.8) * TAU);
+        ctx.globalCompositeOperation = 'source-over';
+        const g = ctx.createRadialGradient(-r * 0.2, -r * 0.25, 2, 0, 0, r);
+        g.addColorStop(0, hexA(env.hot, 0.15 + pulse * 0.11));
+        g.addColorStop(0.55, hexA(env.edge, 0.09 + pulse * 0.06));
+        g.addColorStop(1, 'rgba(4,10,9,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r, r * 0.66, 0, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = hexA(env.edge, 0.26 + pulse * 0.22);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r, r * 0.66, 0, 0, TAU);
+        ctx.stroke();
+        // tendrils
+        ctx.strokeStyle = hexA(env.hot, 0.22 + pulse * 0.2);
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.85, 0);
+        ctx.bezierCurveTo(-r * 1.3, -r * 0.7, -r * 0.2, -r * 1.1, r * 0.1, -r * 0.72);
+        ctx.moveTo(r * 0.8, r * 0.12);
+        ctx.bezierCurveTo(r * 1.35, r * 0.55, r * 0.4, r * 1.05, -r * 0.05, r * 0.7);
+        ctx.stroke();
+        // nucleus
+        ctx.globalCompositeOperation = 'lighter';
+        drawGlow(r * 0.08, -r * 0.05, r * 0.54, env.hot, 0.2 + pulse * 0.22);
+        ctx.fillStyle = hexA(env.hot, 0.38 + pulse * 0.26);
+        ctx.beginPath();
+        ctx.arc(r * 0.08, -r * 0.05, r * 0.15, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+    } else if (env.decal === 'circuits') {
+      for (let i = 0; i < 14; i++) {
+        const s = i * 43.7 + 7.9;
+        const x = 150 + Math.round(hash01(s) * ((W - 300) / 40)) * 40;
+        const y = 140 + Math.round(hash01(s + 3.1) * ((H - 280) / 40)) * 40;
+        const flip = i % 2 === 0 ? 1 : -1;
+        const pulse = 0.5 + 0.5 * Math.sin(t * 1.7 + i * 1.3);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(flip, 1);
+        ctx.lineCap = 'square';
+        ctx.lineJoin = 'miter';
+        const trace = () => {
+          ctx.beginPath();
+          ctx.moveTo(-96, 0);
+          ctx.lineTo(-40, 0);
+          ctx.lineTo(-40, -32);
+          ctx.lineTo(24, -32);
+          ctx.lineTo(24, 16);
+          ctx.lineTo(84, 16);
+          ctx.moveTo(-40, 0);
+          ctx.lineTo(-40, 38);
+          ctx.lineTo(-8, 38);
+          ctx.moveTo(24, -32);
+          ctx.lineTo(24, -54);
+          ctx.lineTo(58, -54);
+        };
+        ctx.globalCompositeOperation = 'source-over';
+        trace();
+        ctx.strokeStyle = 'rgba(5,4,16,.58)';
+        ctx.lineWidth = 9;
+        ctx.stroke();
+        ctx.globalCompositeOperation = 'lighter';
+        trace();
+        ctx.strokeStyle = hexA(env.edge, 0.2 + pulse * 0.16);
+        ctx.lineWidth = 4.5;
+        ctx.stroke();
+        trace();
+        ctx.strokeStyle = hexA(env.accent, 0.4 + pulse * 0.22);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.setLineDash([8, 10]);
+        ctx.lineDashOffset = -t * 26 * flip;
+        trace();
+        ctx.strokeStyle = hexA('#ffffff', 0.26 + pulse * 0.2);
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // junction nodes
+        for (const [nx, ny] of [[-40, 0], [24, -32], [84, 16]]) {
+          ctx.fillStyle = hexA(env.accent, 0.5 + pulse * 0.35);
+          ctx.fillRect(nx - 4, ny - 4, 8, 8);
+          drawGlow(nx, ny, 18, env.accent, 0.25 + pulse * 0.2);
+        }
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawPlanetWeather(t, env) {
+    if (!env) return;
+    const w = view.w;
+    const h = view.h;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    if (env.weather === 'ember') {
+      // rising cinders + drifting heat embers
+      for (let i = 0; i < 28; i++) {
+        const s = i * 19.7 + 3.1;
+        const speed = 24 + hash01(s + 1.2) * 46;
+        const p = mod((t * speed) / (h + 70) + hash01(s + 5.5), 1);
+        const x = mod(hash01(s + 2.3) * w + Math.sin(t * 0.8 + i * 1.7) * 26 + p * 34, w + 40) - 20;
+        const y = h + 20 - p * (h + 60);
+        const flick = 0.55 + 0.45 * Math.sin(t * (5 + hash01(s) * 4) + i);
+        const a = (0.2 + hash01(s + 8.1) * 0.4) * flick * (1 - p * 0.35);
+        const r = 1 + hash01(s + 4.1) * 2.2;
+        const col = i % 3 === 0 ? env.accent : env.hot;
+        drawGlow(x, y, r * 6, col, a * 0.5);
+        ctx.fillStyle = hexA(i % 4 === 0 ? '#fff2c8' : col, a);
+        ctx.beginPath();
+        ctx.ellipse(x, y, r * 0.58, r * 1.25, Math.sin(t * 1.4 + i) * 0.7, 0, TAU);
+        ctx.fill();
+        if (i % 5 === 0) {
+          ctx.strokeStyle = hexA(col, a * 0.4);
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(x, y + r);
+          ctx.lineTo(x + Math.sin(t * 1.2 + i) * 5, y + r * 3.2);
+          ctx.stroke();
+        }
+      }
+      for (let i = 0; i < 4; i++) {
+        const p = mod(t * (0.11 + i * 0.033) + i * 0.27, 1);
+        const sx = w * (1.06 - p * 1.06);
+        const sy = h * (0.1 + i * 0.17) + Math.sin(p * 4 + i) * 28;
+        ctx.strokeStyle = hexA(i % 2 ? env.hot : env.accent, 0.15 * (1 - p));
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + 80 + i * 22, sy - 20 - i * 5);
+        ctx.stroke();
+      }
+    } else if (env.weather === 'snow') {
+      for (let i = 0; i < 38; i++) {
+        const s = i * 13.3 + 2.7;
+        const speed = 68 + hash01(s + 1.4) * 95;
+        const x = mod(hash01(s + 2.2) * w - t * (17 + hash01(s + 4.2) * 32), w + 50) - 25;
+        const y = mod(hash01(s + 6.1) * h + t * speed, h + 50) - 25;
+        const len = 6 + hash01(s + 3.3) * 11;
+        const a = 0.13 + hash01(s + 8.6) * 0.3;
+        ctx.strokeStyle = hexA(i % 5 === 0 ? '#ffffff' : env.edge, a);
+        ctx.lineWidth = 0.9 + hash01(s + 5.5) * 1.1;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - len * 0.5, y + len);
+        ctx.stroke();
+        if (i < 7) drawGlow(x, y, 7 + hash01(s) * 7, env.accent, a * 0.45);
+      }
+      for (let i = 0; i < 3; i++) {
+        const p = mod(t * 0.035 + i * 0.33, 1);
+        ctx.strokeStyle = hexA(env.edge, 0.08 * (1 - p));
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(w * (0.2 + i * 0.3), h * (0.22 + i * 0.2), 160 + p * 380, 70 + p * 140, -0.2, 0, TAU);
+        ctx.stroke();
+      }
+    } else if (env.weather === 'spores') {
+      for (let i = 0; i < 30; i++) {
+        const s = i * 23.9 + 4.3;
+        const x = mod(hash01(s + 1.1) * w + Math.sin(t * (0.35 + hash01(s + 2.2) * 0.4) + i * 1.8) * 46, w + 30) - 15;
+        const y = mod(hash01(s + 5.3) * h - t * (7 + hash01(s + 3.4) * 14), h + 30) - 15;
+        const pulse = 0.55 + 0.45 * Math.sin(t * (2 + hash01(s + 7.7) * 2) + i * 1.3);
+        const r = 1.1 + hash01(s + 6.6) * 2.4;
+        const col = i % 4 === 0 ? env.hot : env.edge;
+        drawGlow(x, y, r * 8, col, 0.18 + pulse * 0.2);
+        ctx.fillStyle = hexA(col, 0.28 + pulse * 0.32);
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.fill();
+        if (i % 3 === 0) {
+          ctx.strokeStyle = hexA(col, 0.22);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(x, y, r * 2.8 + pulse * 2, 0, TAU);
+          ctx.stroke();
+        }
+      }
+    } else if (env.weather === 'data') {
+      for (let i = 0; i < 34; i++) {
+        const s = i * 31.1 + 1.9;
+        const colX = Math.floor(hash01(s + 1.5) * Math.ceil(w / 32)) * 32 + 8;
+        const speed = 130 + hash01(s + 2.8) * 240;
+        const y = mod(hash01(s + 6.7) * h + t * speed, h + 90) - 45;
+        const len = 16 + hash01(s + 4.4) * 46;
+        const a = 0.1 + hash01(s + 8.2) * 0.26;
+        const col = i % 4 === 0 ? env.hot : env.accent;
+        const grad = ctx.createLinearGradient(colX, y, colX, y + len);
+        grad.addColorStop(0, hexA(col, 0));
+        grad.addColorStop(0.75, hexA(col, a));
+        grad.addColorStop(1, hexA('#ffffff', a * 1.4));
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(colX, y);
+        ctx.lineTo(colX, y + len);
+        ctx.stroke();
+        if (i % 5 === 0) {
+          ctx.fillStyle = hexA('#ffffff', a * 1.3);
+          ctx.fillRect(colX - 2, y + len, 4, 4);
+        }
+      }
+      for (let i = 0; i < 3; i++) {
+        const y = mod(t * (80 + i * 55) + i * 230, h + 30) - 15;
+        const a = 0.06 + 0.04 * Math.sin(t * 8 + i * 2);
+        ctx.fillStyle = hexA(i % 2 ? env.hot : env.accent, a);
+        ctx.fillRect(0, y, w, 1 + (i % 2));
+      }
+    }
+    ctx.restore();
+  }
+
   function drawArena(t) {
+    const planet = game && game.mode === 'planet' ? planetById(game.planet) : null;
+    const env = planet && planet.env ? planet.env : null;
+    const edgeCol = env ? env.edge : '#3df5ff';
+    const accentCol = env ? env.accent : '#ff2bd6';
+    const hotCol = env ? env.hot : '#ffd23f';
     ctx.save();
     const ag = ctx.createRadialGradient(WORLD.w / 2, WORLD.h / 2, 80, WORLD.w / 2, WORLD.h / 2, WORLD.w * 0.68);
-    ag.addColorStop(0, 'rgba(22,22,62,.38)');
-    ag.addColorStop(0.55, 'rgba(8,13,32,.46)');
+    ag.addColorStop(0, env ? env.groundA : 'rgba(22,22,62,.38)');
+    ag.addColorStop(0.55, env ? env.groundB : 'rgba(8,13,32,.46)');
     ag.addColorStop(1, 'rgba(4,5,15,.66)');
     ctx.fillStyle = ag;
     ctx.fillRect(0, 0, WORLD.w, WORLD.h);
 
     // Faint tactical micro-grid inside the arena
     ctx.save();
-    ctx.strokeStyle = 'rgba(93,140,255,.055)';
+    ctx.strokeStyle = env ? env.grid : 'rgba(93,140,255,.055)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = 100; x < WORLD.w; x += 100) { ctx.moveTo(x, 0); ctx.lineTo(x, WORLD.h); }
@@ -3812,16 +4204,23 @@
     ctx.stroke();
     ctx.restore();
 
+    // Planet-specific ground hazards / terrain scars
+    if (env) drawPlanetDecals(t, env);
+
     // centre emblem — layered neon reactor sigil
     const cx = WORLD.w / 2;
     const cy = WORLD.h / 2;
     ctx.save();
     ctx.translate(cx, cy);
     ctx.globalCompositeOperation = 'lighter';
-    drawGlow(0, 0, 360, '#3df5ff', 0.07 + 0.025 * Math.sin(t * 1.4));
-    drawGlow(170, -120, 180, '#ff2bd6', 0.055);
+    drawGlow(0, 0, 360, edgeCol, 0.07 + 0.025 * Math.sin(t * 1.4));
+    drawGlow(170, -120, 180, accentCol, 0.055);
     ctx.globalCompositeOperation = 'source-over';
-    for (const [r, col, lw] of [[170, 'rgba(88,152,255,.13)', 2], [300, 'rgba(61,245,255,.11)', 2.4], [460, 'rgba(255,43,214,.08)', 2]]) {
+    for (const [r, col, lw] of [
+      [170, hexA(edgeCol, 0.22), 2],
+      [300, hexA(edgeCol, 0.16), 2.4],
+      [460, hexA(accentCol, 0.12), 2],
+    ]) {
       ctx.strokeStyle = col;
       ctx.lineWidth = lw;
       ctx.beginPath();
@@ -3832,7 +4231,7 @@
     ctx.rotate(-t * 0.08);
     ctx.setLineDash([10, 22]);
     ctx.lineDashOffset = -t * 16;
-    ctx.strokeStyle = 'rgba(61,245,255,.3)';
+    ctx.strokeStyle = hexA(edgeCol, 0.38);
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(0, 0, 380, 0, TAU);
@@ -3840,7 +4239,7 @@
     ctx.restore();
     ctx.save();
     ctx.rotate(t * 0.05);
-    ctx.strokeStyle = 'rgba(61,245,255,.2)';
+    ctx.strokeStyle = hexA(edgeCol, 0.26);
     ctx.lineWidth = 2.2;
     for (let i = 0; i < 6; i++) {
       const a1 = (i * TAU) / 6;
@@ -3859,11 +4258,11 @@
     ctx.save();
     ctx.rotate(-t * 0.22);
     hexPath(0, 0, 128, 6, 0);
-    ctx.strokeStyle = 'rgba(255,43,214,.16)';
+    ctx.strokeStyle = hexA(accentCol, 0.24);
     ctx.lineWidth = 2;
     ctx.stroke();
     hexPath(0, 0, 74, 3, Math.PI / 2);
-    ctx.strokeStyle = 'rgba(255,210,63,.24)';
+    ctx.strokeStyle = hexA(hotCol, 0.32);
     ctx.lineWidth = 1.6;
     ctx.stroke();
     ctx.restore();
@@ -3871,44 +4270,44 @@
 
     // Hazard-striped inner perimeter that slowly crawls
     ctx.save();
-    ctx.strokeStyle = 'rgba(255,43,214,.2)';
+    ctx.strokeStyle = hexA(accentCol, 0.28);
     ctx.lineWidth = 2;
     ctx.setLineDash([26, 20]);
     ctx.lineDashOffset = -t * 24;
     ctx.strokeRect(24, 24, WORLD.w - 48, WORLD.h - 48);
     ctx.restore();
 
-    // corner brackets — cyan + magenta double locks
+    // corner brackets — edge + accent double locks
     const L = 72;
     ctx.lineCap = 'square';
     const corners = [
       [0, 0, 1, 1], [WORLD.w, 0, -1, 1], [0, WORLD.h, 1, -1], [WORLD.w, WORLD.h, -1, -1],
     ];
     for (const [x, y, sx, sy] of corners) {
-      ctx.strokeStyle = 'rgba(61,245,255,.8)';
+      ctx.strokeStyle = hexA(edgeCol, 0.86);
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.moveTo(x + sx * L, y + sy * 3);
       ctx.lineTo(x + sx * 3, y + sy * 3);
       ctx.lineTo(x + sx * 3, y + sy * L);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,43,214,.65)';
+      ctx.strokeStyle = hexA(accentCol, 0.72);
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(x + sx * (L + 12), y + sy * 14);
       ctx.lineTo(x + sx * 14, y + sy * 14);
       ctx.lineTo(x + sx * 14, y + sy * (L + 12));
       ctx.stroke();
-      ctx.fillStyle = 'rgba(255,210,63,.85)';
+      ctx.fillStyle = hexA(hotCol, 0.9);
       ctx.fillRect(x + sx * 22 - 3, y + sy * 22 - 3, 6, 6);
     }
 
     // Glowing perimeter frame
     const pulse = 0.72 + 0.28 * Math.sin(t * 1.8);
     ctx.save();
-    ctx.shadowColor = `rgba(61,170,255,${(0.55 + pulse * 0.35).toFixed(3)})`;
+    ctx.shadowColor = hexA(edgeCol, 0.55 + pulse * 0.35);
     ctx.shadowBlur = 26 + pulse * 12;
-    ctx.strokeStyle = `rgba(94,196,255,${(0.5 + pulse * 0.28).toFixed(3)})`;
+    ctx.strokeStyle = hexA(edgeCol, 0.5 + pulse * 0.28);
     ctx.lineWidth = 3;
     ctx.strokeRect(0, 0, WORLD.w, WORLD.h);
     ctx.restore();
@@ -3917,7 +4316,7 @@
     ctx.strokeRect(7, 7, WORLD.w - 14, WORLD.h - 14);
 
     // Edge ticks
-    ctx.strokeStyle = 'rgba(121,173,255,.28)';
+    ctx.strokeStyle = hexA(edgeCol, 0.32);
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     for (let x = 200; x < WORLD.w; x += 200) {
@@ -5498,6 +5897,11 @@
     }
     ctx.restore();
 
+    // Planet weather lives in screen space so embers, snow, spores and data rain pass in front of the arena.
+    if (game.mode === 'planet' && game.state !== 'result' && game.state !== 'menu') {
+      const pinfo = planetById(game.planet);
+      if (pinfo && pinfo.env) drawPlanetWeather(t, pinfo.env);
+    }
     drawScreenFx(t);
     const mouseVisible = mouse.down || (mouse.recentAt > 0 && performance.now() - mouse.recentAt < 2200);
     if (game.state === 'playing' && game.mode !== 'ranked' && mouse.inside && !mouse.overUI && (inputMode !== 'touch' || mouseVisible)) drawCrosshair(t);
@@ -6770,6 +7174,16 @@
     resetAllSticks();
     if (game.mode === 'endless') initMissions();
     else { game.missions = []; missionRefs = []; }
+    if (game.mode === 'planet') {
+      const pinfo = planetById(game.planet);
+      document.body.dataset.planet = pinfo.slug;
+      document.body.style.setProperty('--planet-tint', pinfo.color);
+      document.body.style.setProperty('--planet-glow', pinfo.glow);
+    } else {
+      delete document.body.dataset.planet;
+      document.body.style.removeProperty('--planet-tint');
+      document.body.style.removeProperty('--planet-glow');
+    }
     resetCamera();
     syncHud(true);
   }
@@ -7501,6 +7915,12 @@
     refreshAccountUi();
   }
 
+  function planetArtMarkup() {
+    return `<span class="pa-body"><i class="pa-tex"></i><i class="pa-cloud"></i><i class="pa-crack"></i><i class="pa-core"></i></span>` +
+      `<span class="pa-atmo"></span><span class="pa-ring"></span><span class="pa-ring pa-ring-2"></span>` +
+      `<span class="pa-orbit"><i></i><i></i><i></i></span>`;
+  }
+
   function renderPlanetScreen() {
     if (!ui.screenPlanets) return;
     const sel = clamp(selectedPlanet, 1, PLANETS.length);
@@ -7511,29 +7931,50 @@
     if (selectedLevel > maxLevel) selectedLevel = Math.max(1, maxLevel);
     selectedLevel = clamp(selectedLevel, 1, 5);
     const levelAvailable = unlockedPlanet && selectedLevel <= maxLevel;
+    const board = ui.screenPlanets.querySelector ? ui.screenPlanets.querySelector('.planet-board') : null;
+    if (board) {
+      board.style.setProperty('--p-color', pinfo.color);
+      board.style.setProperty('--p-glow', pinfo.glow);
+      board.style.setProperty('--p-accent', pinfo.accent);
+      board.dataset.planet = pinfo.slug;
+    }
 
     ui.planetsCredits.textContent = formatScore(campaign.credits);
     ui.planetOrbs.innerHTML = PLANETS.map((p) => {
       const unlocked = p.id <= campaign.planet;
       const done = unlocked && (campaign.progress[p.id] || 0) >= 5;
       const prog = unlocked ? (campaign.progress[p.id] || 0) : 0;
-      const cls = `planet-orb${p.id === sel ? ' selected' : ''}${unlocked ? '' : ' locked'}${done ? ' done' : ''}`;
-      return `<button class="${cls}" type="button" data-planet="${p.id}" style="--p-color:${p.color};--p-glow:${p.glow}">` +
-        `<span class="orb-visual"><i></i></span>` +
-        `<span class="orb-copy"><small>PLANET 0${p.id}</small><strong>${escHtml(p.name)}</strong><em>${!unlocked ? 'LOCKED' : done ? 'CLEARED' : `${prog} / 5 CLEARED`}</em></span>` +
+      const cls = `planet-orb p-${p.slug}${p.id === sel ? ' selected' : ''}${unlocked ? '' : ' locked'}${done ? ' done' : ''}`;
+      let pips = '';
+      for (let k = 1; k <= 5; k++) pips += `<i class="${k <= prog ? 'on' : ''}"></i>`;
+      return `<button class="${cls}" type="button" data-planet="${p.id}" style="--p-color:${p.color};--p-glow:${p.glow};--p-accent:${p.accent}">` +
+        `<span class="orb-visual planet-art p-${p.slug}">${planetArtMarkup()}</span>` +
+        `<span class="orb-copy"><small>PLANET 0${p.id} <b>T-${p.threat}</b></small><strong>${escHtml(p.name)}</strong>` +
+        `<span class="orb-pips" aria-hidden="true">${pips}</span>` +
+        `<em>${!unlocked ? 'SIGNAL LOST' : done ? 'CONQUERED' : `${prog} / 5 CLEARED`}</em></span>` +
         `</button>`;
     }).join('');
 
     const bossName = (ENEMY_TYPES[pinfo.boss] || ENEMY_TYPES.boss).name;
+    const threatText = ['', '', '', 'ELEVATED', 'SEVERE', 'APOCALYPTIC'][clamp(pinfo.threat || 3, 1, 5)] || 'SEVERE';
+    let threatPips = '';
+    for (let k = 1; k <= 5; k++) threatPips += `<i class="${k <= (pinfo.threat || 3) ? 'on' : ''}"></i>`;
     ui.planetInfo.innerHTML =
-      `<div class="planet-hero" style="--p-color:${pinfo.color};--p-glow:${pinfo.glow}">` +
-        `<div class="planet-hero-orb"><i></i></div>` +
+      `<div class="planet-hero p-${pinfo.slug}" style="--p-color:${pinfo.color};--p-glow:${pinfo.glow};--p-accent:${pinfo.accent}">` +
+        `<div class="planet-hero-stage" aria-hidden="true">` +
+          `<span class="hero-scan"></span>` +
+          `<div class="planet-hero-orb planet-art p-${pinfo.slug}">${planetArtMarkup()}</div>` +
+        `</div>` +
         `<div class="planet-hero-copy">` +
-          `<span class="eyebrow">PLANET 0${pinfo.id} <span class="eyebrow-id">// ${unlockedPlanet ? (cleared >= 5 ? 'CONQUERED' : `${cleared} OF 5 CLEARED`) : 'LOCKED'}</span></span>` +
+          `<span class="eyebrow">PLANET 0${pinfo.id} <span class="eyebrow-id">// ${unlockedPlanet ? (cleared >= 5 ? 'CONQUERED' : `${cleared} OF 5 CLEARED`) : 'SIGNAL LOCKED'}</span></span>` +
           `<h3>${escHtml(pinfo.name)}</h3>` +
-          `<p class="planet-sub">${escHtml(pinfo.subtitle)}</p>` +
+          `<p class="planet-sub">${escHtml(pinfo.subtitle)} <b>// ${escHtml(pinfo.hazard)}</b></p>` +
           `<p class="planet-desc">${escHtml(pinfo.desc)}</p>` +
-          `<div class="planet-boss-tag">LEVEL 5 BOSS: ${escHtml(bossName)}</div>` +
+          `<div class="planet-meta-row">` +
+            `<span class="planet-threat"><small>THREAT</small><span class="intel-pips" aria-hidden="true">${threatPips}</span><b>${threatText}</b></span>` +
+            `<span class="planet-boss-tag">FINAL BOSS: ${escHtml(bossName)}</span>` +
+            `<span class="planet-atmo-tag">ATMO: ${escHtml(pinfo.atmo)}</span>` +
+          `</div>` +
         `</div>` +
       `</div>`;
 

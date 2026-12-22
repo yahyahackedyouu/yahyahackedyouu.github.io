@@ -56,6 +56,24 @@ Deeper nodes only appear on level-up cards once their linked parent augment is i
 - **Purge cinematic**: screen-wide warm flash, chromatic glitch slices, layered shockwave rings, huge particle burst and a dedicated `TOTAL PURGE` banner.
 - **Holographic augment cards** and the **Augment Matrix** overlay, plus re-skinned Options, Account, Planets, Ship Bay, Ranked, Leaderboard, Pause, Result and Game Over screens and responsive mobile layouts.
 
+## Planets — holo-art worlds & hostile environments
+
+Every planet now has its own animated procedural hologram and its own in-arena atmosphere:
+
+- **KELVAR-9 (Scorched Frontier)** — rust-orange desert world with glowing magma fissures, drifting ember clouds, heat halo and orbital rings.
+- **CRYON-4 (Frozen Relay)** — fractured ice world with cryo plates, white-blue lightning cracks, snow bands and dotted aurora rings.
+- **VERDANT-7 (Hive Overgrowth)** — living green hive world with pulsing magenta spore sacs, creeping biomass veins and dotted bio-rings.
+- **PYRA PRIME (Cinder Forge)** — obsidian forge world with blazing magma rivers, black smoke belts, solar-flare glow and double burning rings.
+- **NEXUS ZERO (Machine Throne)** — violet machine world with data-city grid lines, conic energy spokes, twin cyan/magenta energy rings and a blinding core.
+
+The Planet Map contains an orbital planet dossier for each world: large animated planet holo-art with rings, atmosphere glow, orbiting satellites and a scan sweep, plus threat pips, hazard/atmosphere tags, final boss intel, progress pips and themed level nodes/launch button. Selecting a world re-tints the entire planet board (border, hero, level selection, launch CTA and HUD accents).
+
+In-game planet levels are no longer a generic grid:
+
+- **Themed arena ground & lighting** — every world paints its own ground gradient, grid tint, perimeter/corner framing, center reactor sigil and edge ticks.
+- **Animated ground terrain** — magma fissures that pulse for Kelvar/Pyra, fractured ice sheets for Cryon, living hive membranes with beating nuclei for Verdant, and animated circuit traces/junctions for Nexus Zero.
+- **Planet weather** — rising cinders, drifting snow, glowing spores or falling data rain pass in front of the arena; plus planet-specific HUD accents in the vitals, score block, wave chip and campaign panel.
+
 ## Difficulty & progression
 
 - **Tougher enemies**: normal enemy health is multiplied by **1.7×** and bosses by **1.45×**, on top of wave/planet scaling. Co-op enemies also gain health per extra pilot (+50% normal, +62% boss per additional pilot) and wave spawn counts scale with room size.
